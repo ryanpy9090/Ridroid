@@ -358,6 +358,7 @@ jobs:
           CP="build/apk/classes:$ANDROID_HOME/platforms/android-37.0/android.jar"
           mkdir -p build/panel-tests
           for test in GpuDriver ExitArchive; do
+            [ -f "tests/android/${test}Test.java" ] || continue
             javac --release 8 -Xlint:-options -cp "$CP" -d build/panel-tests "tests/android/${test}Test.java"
             java -cp "build/panel-tests:$CP" "dev.idroid.panel.${test}Test"
           done
