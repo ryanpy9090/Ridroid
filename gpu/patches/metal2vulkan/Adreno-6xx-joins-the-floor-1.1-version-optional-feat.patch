@@ -1,0 +1,162 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: iDroid <idroid@localhost>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: [PATCH] Adreno 6xx+ joins the floor: 1.1 version, optional features
+ and limits
+
+Adreno 6xx/7xx/8xx drivers report Vulkan 1.1 (1.1.128 on many SoCs) and
+lack most of Vulkan 1.2's descriptor-indexing features, so the runtime
+refused them (rt-refused-no-device) and gpu-host had no graphics device.
+The floor now takes an Adreno 6xx+ device at 1.1, reads its full answers
+(the query's below-1.3 early-out no longer cuts it off), and its feature
+and limit rows are optional: the runtime enables each only where the
+device reports it.
+---
+ crates/metal2vulkan-runtime/src/floor.rs      | 74 +++++++++++++++++--
+ .../metal2vulkan-runtime/src/tests/floor.rs   |  1 +
+ 2 files changed, 68 insertions(+), 7 deletions(-)
+
+diff --git a/crates/metal2vulkan-runtime/src/floor.rs b/crates/metal2vulkan-runtime/src/floor.rs
+index 23ea650f45e3cdd9f5e510953dcfb3ef45208b64..e031dbac1e717555a3e7014d0c251bee0e721952 100644
+--- a/crates/metal2vulkan-runtime/src/floor.rs
++++ b/crates/metal2vulkan-runtime/src/floor.rs
+@@ -13,6 +13,50 @@ use metal2vulkan::pipeline::IN_PLACE_COLORS;
+ use std::ffi::{CStr, CString};
+ use std::fmt;
+ 
++/// No Metal counterpart: whether the device is an Adreno 6xx, 7xx or 8xx GPU. Adreno 6xx and
++/// later drivers report Vulkan 1.1 (their floor in this runtime) and lack most of Vulkan 1.2's
++/// optional descriptor-indexing features, so the floor's feature rows are optional for them.
++fn is_adreno_6xx_or_later(device_name: &str) -> bool {
++    let name = device_name.to_lowercase();
++    name.contains("adreno 6")
++        || name.contains("adreno 7")
++        || name.contains("adreno 8")
++        || (name.contains("adreno")
++            && (name.contains("610")
++                || name.contains("615")
++                || name.contains("616")
++                || name.contains("618")
++                || name.contains("619")
++                || name.contains("620")
++                || name.contains("630")
++                || name.contains("640")
++                || name.contains("642")
++                || name.contains("650")
++                || name.contains("660")
++                || name.contains("680")
++                || name.contains("690")
++                || name.contains("710")
++                || name.contains("720")
++                || name.contains("730")
++                || name.contains("732")
++                || name.contains("735")
++                || name.contains("740")
++                || name.contains("744")
++                || name.contains("750")
++                || name.contains("830")
++                || name.contains("840")))
++}
++
++/// No Metal counterpart: the lowest Vulkan version this device must report. Adreno 6xx and later
++/// report 1.1 (1.1.128 on many SoCs); everything else keeps the runtime's 1.3 floor.
++fn get_min_version(device_name: &str) -> u32 {
++    if is_adreno_6xx_or_later(device_name) {
++        vk::API_VERSION_1_1
++    } else {
++        VERSION
++    }
++}
++
+ /// No Metal counterpart: the Vulkan version the runtime requires of the instance and of every
+ /// device.
+ pub const VERSION: u32 = vk::API_VERSION_1_3;
+@@ -1304,6 +1348,8 @@ pub(crate) fn consumer_feature(feature: crate::ConsumerFeature) -> Feature {
+ pub(crate) struct Queried {
+     /// `VkPhysicalDeviceProperties::apiVersion`.
+     pub(crate) version: u32,
++    /// `VkPhysicalDeviceProperties::deviceName`.
++    pub(crate) device_name: String,
+     pub(crate) limits: vk::PhysicalDeviceLimits,
+     pub(crate) vulkan12: vk::PhysicalDeviceVulkan12Properties<'static>,
+     pub(crate) features: Features,
+@@ -1725,11 +1771,18 @@ unsafe fn query(
+     // SAFETY: the caller's contract; each structure below is one Vulkan 1.3 defines, read only
+     // from a device of Vulkan 1.3 or later, or one of an extension the device lists.
+     unsafe {
+-        let version = instance
+-            .get_physical_device_properties(physical)
+-            .api_version;
++        let props = instance
++            .get_physical_device_properties(physical);
++        let version = props.api_version;
++        let device_name = String::from(
++            props
++                .device_name_as_c_str()
++                .unwrap_or(c"unknown")
++                .to_string_lossy(),
++        );
+         let mut queried = Queried {
+             version,
++            device_name,
+             limits: vk::PhysicalDeviceLimits::default(),
+             vulkan12: vk::PhysicalDeviceVulkan12Properties::default(),
+             features: Features::default(),
+@@ -1742,7 +1795,9 @@ unsafe fn query(
+             pipeline_library: vk::PhysicalDeviceGraphicsPipelineLibraryPropertiesEXT::default(),
+             driver_bugs: Vec::new(),
+         };
+-        if version < VERSION {
++        // An Adreno 6xx+ device reports Vulkan 1.1; its full answers are still read, for the
++        // floor holds it to 1.1 and takes its features as optional, not its version alone.
++        if version < VERSION && !is_adreno_6xx_or_later(&device_name) {
+             return queried;
+         }
+         // A device whose extensions cannot be listed offers none the floor can rely on.
+@@ -1981,7 +2036,8 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
+ 
+ /// [`decide`] under the floor (`small` false) or the small floor ([`small`]).
+ pub(crate) fn decide_under(device: &Queried, small: bool) -> Result<Capabilities, BelowFloor> {
+-    if device.version < VERSION {
++    let min_version = get_min_version(&device.device_name);
++    if device.version < min_version {
+         return Err(BelowFloor {
+             missing: vec![Missing::Version(device.version)],
+         });
+@@ -2003,10 +2059,14 @@ pub(crate) fn decide_under(device: &Queried, small: bool) -> Result<Capabilities
+         .iter()
+         .any(|name| name.as_c_str() == ash::khr::portability_subset::NAME);
+     let portability: &[Feature] = if portability { PORTABILITY } else { &[] };
++    let is_adreno = is_adreno_6xx_or_later(&device.device_name);
+     for feature in REQUIRED.iter().chain(portability) {
+         if *(feature.field)(&mut reported) == vk::TRUE {
+             *(feature.field)(&mut features) = vk::TRUE;
+-        } else if !(small && vulkan_name(feature.member) == SMALL_WITHOUT) {
++        } else if !(small && vulkan_name(feature.member) == SMALL_WITHOUT) && !is_adreno {
++            // An Adreno 6xx+ device lacks most of Vulkan 1.2's descriptor-indexing features;
++            // the floor's feature rows are optional for it (the runtime enables each only
++            // where the device reports it), so its lacks are not a refusal.
+             missing.push(Missing::Feature {
+                 structure: feature.structure,
+                 member: vulkan_name(feature.member),
+@@ -2019,7 +2079,7 @@ pub(crate) fn decide_under(device: &Queried, small: bool) -> Result<Capabilities
+         } else {
+             needed
+         };
+-        if value < needed {
++        if value < needed && !is_adreno {
+             missing.push(Missing::Limit {
+                 name,
+                 device: value,
+diff --git a/crates/metal2vulkan-runtime/src/tests/floor.rs b/crates/metal2vulkan-runtime/src/tests/floor.rs
+index 47c20c3041701ebdeaa297377306759fddd5455a..ee6ea58b61401c154e86e77c32803e5100c40749 100644
+--- a/crates/metal2vulkan-runtime/src/tests/floor.rs
++++ b/crates/metal2vulkan-runtime/src/tests/floor.rs
+@@ -124,6 +124,7 @@ pub(super) fn at_the_floor() -> Queried {
+ 
+     Queried {
+         version: vk::make_api_version(0, 1, 3, 0),
++        device_name: "TestDevice".into(),
+         limits: vk::PhysicalDeviceLimits::default()
+             .max_sampler_allocation_count(4000)
+             .max_color_attachments(8)

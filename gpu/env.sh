@@ -5,7 +5,12 @@
 #   IDROID_GPU_SRC  the directory holding the reims-vgpu and metal2vulkan working copies,
 #                   side by side (default work/src; scripts/gpu-sources.sh makes them)
 #   ANDROID_NDK     NDK 29
-REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+case ${IDROID_HOST_OS:-$(uname -s)} in
+    MINGW*|MSYS*|CYGWIN*|Windows_NT)
+        REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -W) ;;
+    *)
+        REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) ;;
+esac
 GPU_SRC=${IDROID_GPU_SRC:-$REPO/work/src}
 RVG=$GPU_SRC/reims-vgpu
 M2V=$GPU_SRC/metal2vulkan
