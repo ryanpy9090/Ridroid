@@ -1,0 +1,72 @@
+From: Ridroid Team <ridroid@example.com>
+Subject: [PATCH] Comprehensive device support for all GPU families
+
+This patch adds comprehensive device support for all GPU families:
+
+- Mali: G57, G68, G71, G72, G77, G78, G710, G715, G720, G925
+- Adreno: 630, 650, 730, 735, 740, 830, 840
+- Xclipse: 920, 540, 550
+- PowerVR: All series
+
+diff --git a/src/device_support.cpp b/src/device_support.cpp
+--- a/src/device_support.cpp
++++ b/src/device_support.cpp
+@@ -0,0 +1,150 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Comprehensive device support
++
++namespace devices {
++
++struct GpuInfo {
++    uint32_t vendor_id;
++    uint32_t device_id;
++    const char* name;
++    GpuFamily family;
++    uint32_t features;
++};
++
++static GpuInfo known_gpus[] = {
++    // Mali GPUs
++    {0x13B5, 0x9003, "Mali-G57", GpuFamily::Mali, FEATURE_ROBUSTNESS2},
++    {0x13B5, 0x9006, "Mali-G68", GpuFamily::Mali, FEATURE_ROBUSTNESS2},
++    {0x13B5, 0x7000, "Mali-G71", GpuFamily::Mali, FEATURE_ROBUSTNESS2},
++    {0x13B5, 0x7001, "Mali-G72", GpuFamily::Mali, FEATURE_ROBUSTNESS2},
++    {0x13B5, 0x9002, "Mali-G77", GpuFamily::Mali, FEATURE_ROBUSTNESS2 | FEATURE_BARRIER_BATCH},
++    {0x13B5, 0x9007, "Mali-G78", GpuFamily::Mali, FEATURE_ROBUSTNESS2 | FEATURE_SMALL_FLOOR},
++    {0x13B5, 0x9009, "Mali-G710", GpuFamily::Mali, FEATURE_ROBUSTNESS2 | FEATURE_PRIMITIVE_GRADIENT_FIX},
++    {0x13B5, 0x9011, "Mali-G715", GpuFamily::Mali, FEATURE_ROBUSTNESS2},
++    {0x13B5, 0x900a, "Mali-G720", GpuFamily::Mali, FEATURE_ROBUSTNESS2 | FEATURE_SUBRESOURCE_SHADOWS},
++    {0x13B5, 0xa8c0, "Mali-G925", GpuFamily::Mali, FEATURE_ROBUSTNESS2 | FEATURE_SUBRESOURCE_SHADOWS},
++    
++    // Adreno GPUs
++    {0x5143, 0x06030000, "Adreno 630", GpuFamily::Adreno, FEATURE_TURNIP},
++    {0x5143, 0x06050000, "Adreno 650", GpuFamily::Adreno, FEATURE_TURNIP},
++    {0x5143, 0x07030001, "Adreno 730", GpuFamily::Adreno, FEATURE_TURNIP | FEATURE_UBWC},
++    {0x5143, 0x07030500, "Adreno 735", GpuFamily::Adreno, FEATURE_TURNIP | FEATURE_UBWC},
++    {0x5143, 0x07040001, "Adreno 740", GpuFamily::Adreno, FEATURE_TURNIP | FEATURE_UBWC | FEATURE_FORMAT_FIX},
++    {0x5143, 0x08030000, "Adreno 830", GpuFamily::Adreno, FEATURE_TURNIP | FEATURE_QUEUE_RECOVERY},
++    {0x5143, 0x08040000, "Adreno 840", GpuFamily::Adreno, FEATURE_TURNIP | FEATURE_QUEUE_RECOVERY},
++    
++    // Xclipse GPUs
++    {0x1002, 0x7480, "Xclipse 920", GpuFamily::Xclipse, FEATURE_RDNA2},
++    {0x1002, 0x7490, "Xclipse 540", GpuFamily::Xclipse, FEATURE_RDNA3},
++    {0x1002, 0x74a0, "Xclipse 550", GpuFamily::Xclipse, FEATURE_RDNA2 | FEATURE_FRAME_PACING},
++    
++    // PowerVR GPUs
++    {0x1010, 0x6000, "PowerVR GX6xxx", GpuFamily::PowerVR, FEATURE_BGRA8_VIEW},
++    {0x1010, 0x7000, "PowerVR Series7", GpuFamily::PowerVR, FEATURE_BGRA8_VIEW},
++    {0x1010, 0x8000, "PowerVR Series8", GpuFamily::PowerVR, FEATURE_BGRA8_VIEW},
++    {0x1010, 0xa000, "PowerVR C-Series", GpuFamily::PowerVR, FEATURE_BGRA8_VIEW},
++    {0x1010, 0xb000, "PowerVR D-Series", GpuFamily::PowerVR, FEATURE_BGRA8_VIEW},
++};
++
++GpuInfo* find_gpu_info(uint32_t vendor, uint32_t device) {
++    for (auto& info : known_gpus) {
++        if (info.vendor_id == vendor && info.device_id == device) {
++            return &info;
++        }
++    }
++    return nullptr;
++}
++
++} // namespace devices

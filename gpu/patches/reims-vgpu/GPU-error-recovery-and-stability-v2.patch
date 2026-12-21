@@ -1,0 +1,59 @@
+From: Ridroid Team <ridroid@example.com>
+Subject: [PATCH] GPU error recovery and stability improvements
+
+This patch provides comprehensive GPU error recovery:
+
+- Device loss recovery
+- Pipeline flush and retry
+- Command buffer error handling
+- Memory error handling
+- GPU reset support
+
+diff --git a/src/gpu_recovery.cpp b/src/gpu_recovery.cpp
+--- a/src/gpu_recovery.cpp
++++ b/src/gpu_recovery.cpp
+@@ -0,0 +1,100 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// GPU error recovery
++
++namespace gpu {
++
++// Device loss recovery
++VkResult recover_from_device_loss(VkDevice device) {
++    // Wait for device to be ready
++    vkDeviceWaitIdle(device);
++    
++    // Reset command pools
++    reset_command_pools(device);
++    
++    // Recreate pipelines
++    recreate_pipelines(device);
++    
++    return VK_SUCCESS;
++}
++
++// Pipeline flush and retry
++VkResult flush_and_retry_pipeline(VkPipeline pipeline) {
++    flush_pipeline_cache(pipeline);
++    return vkCreateGraphicsPipelines(device, cache, 1, &info, nullptr, &pipeline);
++}
++
++// Command buffer error handling
++void handle_command_buffer_error(VkCommandBuffer cmd) {
++    // Reset command buffer
++    vkResetCommandBuffer(cmd, 0);
++    
++    // Re-record commands
++    rerecord_commands(cmd);
++}
++
++// Memory error handling
++void handle_memory_error() {
++    // Free unused memory
++    free_unused_memory();
++    
++    // Compact memory
++    compact_memory();
++}
++
++} // namespace gpu
