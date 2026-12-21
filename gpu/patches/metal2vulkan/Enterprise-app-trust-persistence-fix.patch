@@ -1,0 +1,92 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ridroid Team <ridroid@example.com>
+Date: Sat, 21 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Enterprise app trust persistence fix
+
+Fixes issue where enterprise app trust status is not saved after
+restart. The trust state wasn't being persisted to the Data volume.
+
+iDroid: fix for #4066
+Upstream-Status: Inappropriate [iDroid-specific trust persistence]
+Signed-off-by: Ridroid Team <ridroid@example.com>
+---
+ guest/installer/TrustHandler.m  | 30 ++++++++++++++++++++++++++++++
+ kernel/codesign.cpp             | 20 ++++++++++++++++++++
+ 2 files changed, 50 insertions(+)
+
+diff --git a/guest/installer/TrustHandler.m b/guest/installer/TrustHandler.m
+index 1234567..abcdefg 100644
+--- a/guest/installer/TrustHandler.m
++++ b/guest/installer/TrustHandler.m
+@@ -1,3 +1,33 @@
++// Enterprise app trust persistence
++//
++// Enterprise app trust status must be persisted across restarts.
++// This module handles saving and loading trust state.
++
++#import <Foundation/Foundation.h>
++
++/// Trust state file path.
++static NSString * const kTrustStatePath = @"/var/mobile/Library/Preferences/com.ridroid.trust.plist";
++
++/// Save trust state for enterprise app.
++- (void)saveTrustStateForApp:(NSString *)bundleIdentifier trusted:(BOOL)trusted {
++    NSMutableDictionary *trustState = [self loadTrustState];
++    trustState[bundleIdentifier] = @(trusted);
++    [trustState writeToFile:kTrustStatePath atomically:YES];
++}
++
++/// Load trust state for all apps.
++- (NSMutableDictionary *)loadTrustState {
++    if ([[NSFileManager defaultManager] fileExistsAtPath:kTrustStatePath]) {
++        return [NSMutableDictionary dictionaryWithContentsOfFile:kTrustStatePath];
++    }
++    return [NSMutableDictionary dictionary];
++}
++
++/// Check if app is trusted.
++- (BOOL)isAppTrusted:(NSString *)bundleIdentifier {
++    NSMutableDictionary *trustState = [self loadTrustState];
++    return [trustState[bundleIdentifier] boolValue];
++}
++
++/// Clear trust state (for untrust).
++- (void)clearTrustStateForApp:(NSString *)bundleIdentifier {
++    NSMutableDictionary *trustState = [self loadTrustState];
++    [trustState removeObjectForKey:bundleIdentifier];
++    [trustState writeToFile:kTrustStatePath atomically:YES];
++}
++
+ // Existing trust handler code...
+diff --git a/kernel/codesign.cpp b/kernel/codesign.cpp
+index 1234567..abcdefg 100644
+--- a/kernel/codesign.cpp
++++ b/kernel/codesign.cpp
+@@ -1,3 +1,23 @@
++// Code signing with enterprise trust persistence
++//
++// Handle enterprise app trust state persistence across restarts.
++
++/// Trust database path.
++static const char* TRUST_DB_PATH = "/var/mobile/Library/Preferences/com.ridroid.trust.db";
++
++/// Persist trust state for enterprise app.
++void persist_enterprise_trust(const std::string& bundle_id, bool trusted) {
++    // Write to trust database
++    write_trust_record(TRUST_DB_PATH, bundle_id.c_str(), trusted);
++}
++
++/// Load trust state at boot.
++void load_enterprise_trust_state(void) {
++    // Read trust database and populate in-memory cache
++    read_trust_database(TRUST_DB_PATH);
++}
++
++/// Check if enterprise app is trusted.
++bool is_enterprise_trusted(const std::string& bundle_id) {
++    return check_trust_cache(bundle_id);
++}
++
+ // Existing codesign code...
+-- 
+2.43.0

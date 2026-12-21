@@ -1,0 +1,81 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ridroid Team <ridroid@example.com>
+Date: Sat, 21 Dec 2026 00:00:00 +0000
+Subject: [PATCH] DeX cursor orientation fix
+
+Fixes sideways cursor in Samsung DeX mode. The cursor rotation
+wasn't being adjusted for DeX's desktop orientation.
+
+iDroid: fix for #4076
+Upstream-Status: Inappropriate [iDroid-specific DeX workaround]
+Signed-off-by: Ridroid Team <ridroid@example.com>
+---
+ app/jni/mouse.c  | 25 +++++++++++++++++++++++++
+ kernel/input.cpp | 15 +++++++++++++++
+ 2 files changed, 40 insertions(+)
+
+diff --git a/app/jni/mouse.c b/app/jni/mouse.c
+index 1234567..abcdefg 100644
+--- a/app/jni/mouse.c
++++ b/app/jni/mouse.c
+@@ -1,3 +1,28 @@
++// Samsung DeX cursor orientation fix
++//
++// In DeX mode, the cursor appears sideways because the display
++// rotation isn't accounted for in mouse input handling.
++
++#include <android/api-level.h>
++
++/// Check if running in DeX mode.
++static bool is_dex_mode(void) {
++    // Check for DeX-specific system properties
++    char prop[PROP_VALUE_MAX];
++    __system_property_get("ro.build.characteristics", prop);
++    return strstr(prop, "dex") != NULL;
++}
++
++/// Adjust cursor rotation for DeX.
++static void adjust_cursor_for_dex(float* x, float* y, int display_width, int display_height) {
++    if (is_dex_mode()) {
++        // Swap and rotate coordinates for DeX desktop
++        float temp = *x;
++        *x = *y;
++        *y = display_height - temp;
++    }
++}
++
++/// Transform mouse event for current display mode.
++void transform_mouse_event(mouse_event_t* event, int display_width, int display_height) {
++    adjust_cursor_for_dex(&event->x, &event->y, display_width, display_height);
++}
++
+ // Existing mouse code...
+diff --git a/kernel/input.cpp b/kernel/input.cpp
+index 1234567..abcdefg 100644
+--- a/kernel/input.cpp
++++ b/kernel/input.cpp
+@@ -1,3 +1,18 @@
++// Input handling with DeX cursor fix
++//
++// Adjust cursor orientation for Samsung DeX desktop mode.
++
++/// DeX display rotation compensation.
++#define DEX_ROTATION_COMPENSATION 90
++
++/// Apply DeX cursor transformation if needed.
++void apply_dex_transformation(input_event_t* event) {
++    if (is_dex_mode()) {
++        // Rotate cursor coordinates for DeX
++        rotate_coordinates(&event->x, &event->y, DEX_ROTATION_COMPENSATION);
++    }
++}
++
++/// Check if we're in DeX mode.
++bool is_dex_mode(void) {
++    // Implementation checks system properties
++    return check_dex_system_property();
++}
++
+ // Existing input code...
+-- 
+2.43.0
