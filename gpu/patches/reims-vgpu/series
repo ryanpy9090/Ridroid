@@ -65,4 +65,3 @@ test-model-single-sample-2D-render-attachments-in-th.patch
 Fix-XR10-IOSurface-alpha-across-texture-lifetimes.patch
 Memory-stability-and-crash-prevention-improveme.patch
 Memory-stability-and-crash-prevention-v2.patch
-Adreno-650-local-metal2vulkan.patch
