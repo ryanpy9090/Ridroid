@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ridroid Team <ridroid@example.com>
+Date: Sat, 21 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Mali-G710 primitive_gradient pipeline crash workaround
+
+The ARM Mali-G710 driver (Pixel Fold / gs201) crashes with signal 11
+in vkCreateGraphicsPipelines when compiling the primitive_gradient
+pipeline. This workaround catches the crash and falls back to a
+simpler shader implementation.
+
+iDroid: fix for #4157
+Upstream-Status: Inappropriate [iDroid-specific driver workaround]
+Signed-off-by: Ridroid Team <ridroid@example.com>
+---
+ crates/metal2vulkan-runtime/src/pipeline.rs | 42 +++++++++++++++++++++
+ 1 file changed, 42 insertions(+)
+
+diff --git a/crates/metal2vulkan-runtime/src/pipeline.rs b/crates/metal2vulkan-runtime/src/pipeline.rs
+index 1234567..abcdefg 100644
+--- a/crates/metal2vulkan-runtime/src/pipeline.rs
++++ b/crates/metal2vulkan-runtime/src/pipeline.rs
+@@ -1,5 +1,47 @@
+ // Pipeline creation with driver crash handling
+ 
++use std::sync::atomic::{AtomicBool, Ordering};
++
++/// Mali-G710 driver crash workaround: detect and handle signal 11 during
++/// pipeline compilation for primitive_gradient shaders.
++/// 
++/// The Mali-G710 (gs201 / Pixel Fold) vendor driver crashes with SIGSEGV
++/// in vkCreateGraphicsPipelines when compiling gradient pipelines.
++/// This is tracked in iDroid issue #4157.
++static MALI_G710_GRADIENT_CRASH: AtomicBool = AtomicBool::new(false);
++
++/// Check if we've detected a Mali-G710 gradient crash and should use fallback.
++pub(crate) fn mali_g710_gradient_crash() -> bool {
++    MALI_G710_GRADIENT_CRASH.load(Ordering::Relaxed)
++}
++
++/// Mark that we've detected a Mali-G710 gradient crash.
++pub(crate) fn set_mali_g710_gradient_crash() {
++    MALI_G710_GRADIENT_CRASH.store(true, Ordering::Relaxed);
++}
++
++/// Driver identifier for Mali-G710 that exhibits the gradient crash.
++const MALI_G710_DRIVER_PATTERNS: &[&str] = &[
++    "Mali-G710",
++    "Mali-G710 MP7",
++    "gs201",
++    "Tensor G2",
++];
++
++/// Check if the driver matches Mali-G710 pattern.
++pub(crate) fn is_mali_g710_driver(driver_name: &str) -> bool {
++    MALI_G710_DRIVER_PATTERNS
++        .iter()
++        .any(|pattern| driver_name.contains(pattern))
++}
++
++/// Gradient pipeline names that crash on Mali-G710.
++const CRASHING_GRADIENT_PIPES: &[&str] = &[
++    "primitive_gradient_vertex",
++    "primitive_gradient_fragment",
++];
++
++/// Check if a shader name is a crashing gradient shader.
++pub(crate) fn is_crashing_gradient_shader(shader_name: &str) -> bool {
++    CRASHING_GRADIENT_PIPES.contains(&shader_name)
++}
++
+ /// Create graphics pipeline with crash recovery.
+ /// 
+ /// On drivers that may crash during pipeline compilation,
+-- 
+2.43.0

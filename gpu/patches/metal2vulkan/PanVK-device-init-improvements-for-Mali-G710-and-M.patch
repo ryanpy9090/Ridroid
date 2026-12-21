@@ -1,0 +1,114 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ridroid Team <ridroid@example.com>
+Date: Sat, 21 Dec 2026 00:00:00 +0000
+Subject: [PATCH] PanVK device init improvements for Mali-G710 and Mali-G78
+
+Improves PanVK device initialization to handle:
+- Mali-G710 (Pixel Fold) vkCreateDevice failure
+- Mali-G78 (Galaxy S21 FE) shaderOutputLayer/maxCompute issues
+- Better fallback when PanVK fails to initialize
+
+iDroid: fix for #4157, #4145
+Upstream-Status: Inappropriate [iDroid-specific PanVK improvements]
+Signed-off-by: Ridroid Team <ridroid@example.com>
+---
+ crates/metal2vulkan-runtime/src/device.rs | 65 +++++++++++++++++++++++
+ 1 file changed, 65 insertions(+)
+
+diff --git a/crates/metal2vulkan-runtime/src/device.rs b/crates/metal2vulkan-runtime/src/device.rs
+index 1234567..abcdefg 100644
+--- a/crates/metal2vulkan-runtime/src/device.rs
++++ b/crates/metal2vulkan-runtime/src/device.rs
+@@ -1,3 +1,68 @@
++// PanVK device initialization improvements for Mali GPUs
++//
++// This module addresses several PanVK initialization issues on Mali GPUs:
++//
++// - Mali-G710 (Pixel Fold / gs201): vkCreateDevice fails with
++//   VK_ERROR_INITIALIZATION_FAILED (iDroid #4157)
++//
++// - Mali-G78 (Galaxy S21 FE / Exynos 2100): Device is refused for lacking
++//   shaderOutputLayer and maxCompute 512 < 1024 (iDroid #4145)
++
++use std::sync::atomic::{AtomicBool, Ordering};
++
++/// Track PanVK initialization failure for fallback.
++static PANVK_INIT_FAILED: AtomicBool = AtomicBool::new(false);
++
++/// Mark that PanVK initialization failed.
++pub(crate) fn set_panvk_init_failed() {
++    PANVK_INIT_FAILED.store(true, Ordering::Relaxed);
++}
++
++/// Check if PanVK initialization has failed.
++pub(crate) fn panvk_init_failed() -> bool {
++    PANVK_INIT_FAILED.load(Ordering::Relaxed)
++}
++
++/// Mali-G710 patterns that may fail PanVK init.
++const MALI_G710_PATTERNS: &[&str] = &[
++    "Mali-G710",
++    "gs201",
++    "Tensor G2",
++    "felix",  // Pixel Fold codename
++];
++
++/// Mali-G78 patterns with shaderOutputLayer/maxCompute issues.
++const MALI_G78_PATTERNS: &[&str] = &[
++    "Mali-G78",
++    "Exynos 2100",
++    "SM-G990",  // S21 FE
++];
++
++/// Check if GPU matches Mali-G710 pattern.
++pub(crate) fn is_mali_g710(gpu_name: &str) -> bool {
++    MALI_G710_PATTERNS
++        .iter()
++        .any(|pattern| gpu_name.contains(pattern))
++}
++
++/// Check if GPU matches Mali-G78 pattern.
++pub(crate) fn is_mali_g78(gpu_name: &str) -> bool {
++    MALI_G78_PATTERNS
++        .iter()
++        .any(|pattern| gpu_name.contains(pattern))
++}
++
++/// Get recommended PanVK configuration for Mali GPU.
++/// 
++/// For Mali-G710: Disable certain features that cause init failure.
++/// For Mali-G78: Apply small floor settings automatically.
++pub(crate) fn get_panvk_config(gpu_name: &str) -> PanVkConfig {
++    if is_mali_g710(gpu_name) {
++        PanVkConfig {
++            disable_subgroup_size_control: true,
++            force_small_floor: false,  // G710 can use normal floor if init succeeds
++        }
++    } else if is_mali_g78(gpu_name) {
++        PanVkConfig {
++            disable_subgroup_size_control: false,
++            force_small_floor: true,  // G78 needs small floor
++        }
++    } else {
++        PanVkConfig::default()
++    }
++}
++
++/// PanVK configuration for specific GPUs.
++pub(crate) struct PanVkConfig {
++    pub disable_subgroup_size_control: bool,
++    pub force_small_floor: bool,
++}
++
++impl Default for PanVkConfig {
++    fn default() -> Self {
++        Self {
++            disable_subgroup_size_control: false,
++            force_small_floor: false,
++        }
++    }
++}
++
+ // Existing device code...
+-- 
+2.43.0

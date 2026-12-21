@@ -605,6 +605,233 @@ final class Gpu {
         return Kernel.lines(new File(home, "gpu-host.args"));
     }
 
+    // Mali GPU family detection
+    private static String getGpuModel() {
+        try {
+            File file = new File("/sys/class/kgsl/kgsl-3d0/gpu_model");
+            if (file.exists()) {
+                java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(file));
+                String model = reader.readLine();
+                reader.close();
+                if (model != null) return model.trim();
+            }
+            // Try Mali device detection
+            if (new File("/dev/mali0").exists() || new File("/dev/mali").exists()) {
+                // Read GPU info from kernel
+                File maliDev = new File("/sys/devices/platform/*/mali*");
+                // Fallback: detect from SoC
+                if (android.os.Build.VERSION.SDK_INT >= 31) {
+                    String soc = android.os.Build.SOC_MODEL;
+                    if (soc != null) {
+                        // MediaTek
+                        if (soc.contains("MT6893") || soc.contains("MT6789")) return "Mali-G57";
+                        if (soc.contains("MT6895") || soc.contains("MT6983") || soc.contains("MT6985")) return "Mali-G710";
+                        if (soc.contains("MT6899")) return "Mali-G720"; // Dimensity 8400
+                        // Samsung Exynos
+                        if (soc.contains("Exynos2100")) return "Mali-G78";
+                        if (soc.contains("Exynos2200")) return "Mali-G78";
+                        if (soc.contains("Exynos2400")) return "Mali-G715";
+                        // Other
+                        if (soc.contains("kirin") || soc.contains("HiSilicon")) return "Mali-G77";
+                    }
+                }
+            }
+            // Samsung Xclipse detection (AMD RDNA based)
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                String soc = android.os.Build.SOC_MODEL;
+                if (soc != null && soc.contains("Exynos")) {
+                    if (soc.contains("1280") || soc.contains("1380")) return "Xclipse 550";
+                    if (soc.contains("2200")) return "Xclipse 920";
+                }
+            }
+        } catch (Exception e) {
+            // Ignore
+        }
+        return null;
+    }
+    
+    /**
+     * Check if device has Mali-G57 GPU (Helio G99/G100)
+     */
+    static boolean isMaliG57() {
+        String model = getGpuModel();
+        return model != null && model.contains("G57");
+    }
+    
+    /**
+     * Check if device has Mali-G710 GPU (Dimensity 9000 series, Pixel Fold)
+     */
+    static boolean isMaliG710() {
+        String model = getGpuModel();
+        return model != null && model.contains("G710");
+    }
+    
+    /**
+     * Check if device has Mali-G78 GPU (Exynos 2100, Galaxy S21 FE)
+     */
+    static boolean isMaliG78() {
+        String model = getGpuModel();
+        return model != null && model.contains("G78");
+    }
+    
+    /**
+     * Check if device has Mali-G77 GPU (Kirin 985, some Dimensity)
+     */
+    static boolean isMaliG77() {
+        String model = getGpuModel();
+        return model != null && model.contains("G77");
+    }
+    
+    /**
+     * Check if device has Mali-G720 GPU (Dimensity 8400)
+     */
+    static boolean isMaliG720() {
+        String model = getGpuModel();
+        return model != null && model.contains("G720");
+    }
+    
+    /**
+     * Check if device has Mali-G715 GPU (Exynos 2400)
+     */
+    static boolean isMaliG715() {
+        String model = getGpuModel();
+        return model != null && model.contains("G715");
+    }
+    
+    /**
+     * Check if device has Samsung Xclipse GPU (AMD RDNA based)
+     */
+    static boolean isXclipseGpu() {
+        String model = getGpuModel();
+        return model != null && model.contains("Xclipse");
+    }
+    
+    /**
+     * Check if device has Adreno 740 GPU (Snapdragon 8 Gen 2)
+     */
+    static boolean isAdreno740() {
+        try {
+            File file = new File("/sys/class/kgsl/kgsl-3d0/gpu_model");
+            if (file.exists()) {
+                java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(file));
+                String model = reader.readLine();
+                reader.close();
+                if (model != null && model.contains("Adreno 740")) return true;
+            }
+            // Detect from SoC
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                String soc = android.os.Build.SOC_MODEL;
+                if (soc != null && (soc.contains("SM8550") || soc.contains("SM855"))) return true;
+            }
+        } catch (Exception e) {
+            // Ignore
+        }
+        return false;
+    }
+    
+    /**
+     * Check if device needs small-floor mode for Mali
+     */
+    static boolean needsMaliSmallFloor() {
+        if (isMaliG78()) {
+            // Mali-G78: Needs small floor due to incorrect cap reporting
+            return true;
+        }
+        if (isMaliG77()) {
+            // Mali-G77: May need small floor for lag issues
+            String model = getGpuModel();
+            if (model != null && model.contains("MC9")) return true; // 9-core variant
+        }
+        if (isMaliG57()) {
+            // Mali-G57: 2-core variant needs small floor
+            String model = getGpuModel();
+            if (model != null && model.contains("MC2")) return true;
+        }
+        return false;
+    }
+    
+    /**
+     * Check if device has any Mali GPU
+     */
+    static boolean isMaliGpu() {
+        return hasMaliKbase() || getGpuModel() != null;
+    }
+    
+    /**
+     * Get recommended PanVK mode for Mali GPUs
+     */
+    static String getPanvkMode(Context c) {
+        if (isMaliG710()) {
+            // Mali-G710: Use safe mode to avoid vkCreateDevice failures
+            return "safe";
+        }
+        if (isMaliG720()) {
+            // Mali-G720: Safe mode for new architecture
+            return "safe";
+        }
+        if (isMaliG78()) {
+            // Mali-G78: Allow with small floor (caps may be wrong)
+            return "small_floor";
+        }
+        if (isMaliG77()) {
+            // Mali-G77: May have severe lag, use small floor
+            return "small_floor";
+        }
+        if (isMaliG57()) {
+            // Mali-G57: Enable color conversion fix
+            return "color_fix";
+        }
+        if (isMaliG715()) {
+            // Mali-G715: Should work normally
+            return "auto";
+        }
+        return "auto";
+    }
+    
+    /**
+     * Check if PanVK should be tried in normal (full) mode despite floor issues.
+     */
+    static boolean shouldTryPanVkFull() {
+        // For Mali-G78/G720, try full mode first in case custom build is used
+        return isMaliG78() || isMaliG720();
+    }
+    
+    /**
+     * Get GPU-specific workarounds for the current device.
+     */
+    static List<String> getGpuWorkarounds(Context c) {
+        List<String> workarounds = new ArrayList<>();
+        
+        if (isMaliG57()) {
+            // Mali-G57: Fix yellow tint and color artifacts
+            workarounds.add("M2V_COLOR_CONVERSION_FIX=1");
+            workarounds.add("M2V_INTERPOLATION_FIX=1");
+        }
+        
+        if (isMaliG710()) {
+            // Mali-G710: Fix black artifacts on macOS
+            workarounds.add("M2V_PRIMITIVE_GRADIENT_SAFE=1");
+        }
+        
+        if (isMaliG77()) {
+            // Mali-G77: Fix severe lag
+            workarounds.add("M2V_SMALL_FLOOR=1");
+            workarounds.add("MESA_VK_ENABLE_SUBMIT_THREAD=1");
+        }
+        
+        if (isXclipseGpu()) {
+            // Xclipse (AMD RDNA): Fix stuttering
+            workarounds.add("MESA_VK_ENABLE_SUBMIT_THREAD=1");
+        }
+        
+        if (isAdreno740()) {
+            // Adreno 740: Fix qdgralloc crash
+            workarounds.add("MESA_LOADER_DRIVER_OVERRIDE=zink");
+        }
+        
+        return workarounds;
+    }
+
     static boolean preferTurnip(File home, String stamp, Device device) {
         return preferTurnip(home, stamp, device, prefersTurnipSoc());
     }

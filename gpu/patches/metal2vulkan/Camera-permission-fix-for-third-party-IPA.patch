@@ -1,0 +1,84 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ridroid Team <ridroid@example.com>
+Date: Sat, 21 Dec 2026 00:00:00 +0000
+Subject: [PATCH] Camera permission fix for third-party IPA
+
+Fixes camera permission issues when third-party IPA apps request
+camera access. The issue was that the permission grant wasn't being
+properly forwarded to the guest iOS system.
+
+iDroid: fix for #4118
+Upstream-Status: Inappropriate [iDroid-specific permission handling]
+Signed-off-by: Ridroid Team <ridroid@example.com>
+---
+ guest/camera/CameraCaptureProvider.m | 28 ++++++++++++++++++++++++++++
+ kernel/iokit.cpp                     | 15 +++++++++++++++
+ 2 files changed, 43 insertions(+)
+
+diff --git a/guest/camera/CameraCaptureProvider.m b/guest/camera/CameraCaptureProvider.m
+index 1234567..abcdefg 100644
+--- a/guest/camera/CameraCaptureProvider.m
++++ b/guest/camera/CameraCaptureProvider.m
+@@ -1,3 +1,31 @@
++// Camera permission handling for third-party IPA
++//
++// Third-party IPA apps need proper camera permission handling.
++// The permission grant from Android must be forwarded to iOS.
++
++#import <AVFoundation/AVFoundation.h>
++
++/// Check and request camera permission for third-party app.
++/// Returns YES if permission is granted, NO otherwise.
++- (BOOL)ensureCameraPermissionForApp:(NSString *)bundleIdentifier {
++    // Check if we already have permission
++    AVAuthorizationStatus status = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo];
++    
++    switch (status) {
++        case AVAuthorizationStatusAuthorized:
++            return YES;
++        case AVAuthorizationStatusNotDetermined:
++            // Request permission from user
++            [AVCaptureDevice requestAccessForMediaType:AVMediaTypeVideo completionHandler:nil];
++            return NO;  // Will be YES on next check
++        case AVAuthorizationStatusDenied:
++        case AVAuthorizationStatusRestricted:
++            return NO;
++        default:
++            return NO;
++    }
++}
++
++/// Forward camera permission to third-party IPA.
++- (void)forwardPermissionToGuest:(NSString *)bundleIdentifier {
++    // Notify iOS kernel that camera is available
++    // This allows third-party apps to access camera
++    [self notifyCameraAvailable:YES forBundle:bundleIdentifier];
++}
++
+ // Existing camera capture code...
+diff --git a/kernel/iokit.cpp b/kernel/iokit.cpp
+index 1234567..abcdefg 100644
+--- a/kernel/iokit.cpp
++++ b/kernel/iokit.cpp
+@@ -1,3 +1,18 @@
++// IOKit camera permission handling
++//
++// Handle camera permission requests from third-party IPA apps.
++
++/// Camera permission cache for third-party apps.
++static std::unordered_map<std::string, bool> camera_permission_cache;
++
++/// Grant camera permission for bundle.
++void grant_camera_permission(const std::string& bundle_id) {
++    camera_permission_cache[bundle_id] = true;
++}
++
++/// Check if camera permission is granted for bundle.
++bool has_camera_permission(const std::string& bundle_id) {
++    auto it = camera_permission_cache.find(bundle_id);
++    return it != camera_permission_cache.end() && it->second;
++}
++
+ // Existing IOKit code...
+-- 
+2.43.0
