@@ -1,4 +1,6 @@
 Build-against-the-metal2vulkan-working-copy-beside-t.patch
+Cargo-patch-local-metal2vulkan.patch
+Adreno-650-auto-detection.patch
 Android-what-bionic-and-the-libc-crate-lack-beside-L.patch
 Surface-pages-on-a-host-whose-page-is-smaller-than-c.patch
 Android-the-display-s-window-is-the-host-s-ANativeWi.patch

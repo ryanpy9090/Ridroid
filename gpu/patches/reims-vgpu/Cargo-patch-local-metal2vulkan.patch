@@ -1,0 +1,17 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 9d5c63eb3..70ef9356e 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -141,3 +141,12 @@ debug-assertions = true
+ # suite's `checked` pass leaves them off, and release has none at all (D36).
+ [profile.checked.package.objc2]
+ debug-assertions = false
++
++# ============================================================================
++# Ridroid: Adreno 650 compatibility floor fix
++# ============================================================================
++# Use local metal2vulkan with Adreno 650 floor fix
++[patch."https://github.com/steelbrain/metal2vulkan"]
++metal2vulkan = { path = "../metal2vulkan/crates/metal2vulkan" }
++metal2vulkan-air = { path = "../metal2vulkan/crates/metal2vulkan-air" }
++metal2vulkan-runtime = { path = "../metal2vulkan/crates/metal2vulkan-runtime" }
