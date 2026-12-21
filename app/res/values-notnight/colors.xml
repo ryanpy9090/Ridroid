@@ -1,28 +1,69 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Material Design 3 Light Mode Color Palette for Ridroid -->
 <resources>
-    <!-- iOS-style light palette. ThemePrefs forces this configuration for LIGHT mode. -->
-    <color name="bg">#FFF2F2F7</color>
-    <color name="card">#FFFFFFFF</color>
-    <color name="line">#FFD8D8DE</color>
-    <color name="text_primary">#FF1C1C1E</color>
-    <color name="text_secondary">#FF6C6C70</color>
-    <color name="accent">#FF1F8A4C</color>
-    <color name="ok">#FF248A3D</color>
-    <color name="info">#FF0066CC</color>
-    <color name="warn">#FFA05A00</color>
-    <color name="error">#FFD70015</color>
+    <!-- Primary Gradient Colors -->
+    <color name="primary_start">#2196F3</color>
+    <color name="primary_end">#1976D2</color>
+    <color name="primary">#2196F3</color>
+    <color name="primary_dark">#1976D2</color>
+    <color name="primary_light">#64B5F6</color>
 
+    <!-- Accent Colors -->
+    <color name="accent">#9C27B0</color>
+    <color name="accent_light">#F3E5F5</color>
+    <color name="accent_dark">#7B1FA2</color>
+
+    <!-- Light Mode Background -->
+    <color name="bg">#FAFAFA</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="card">#FFFFFF</color>
+    <color name="card_elevated">#FFFFFF</color>
+    <color name="line">#E0E0E0</color>
+
+    <!-- Text Colors -->
+    <color name="text_primary">#212121</color>
+    <color name="text_secondary">#757575</color>
+    <color name="text_hint">#9E9E9E</color>
+
+    <!-- Semantic Colors -->
+    <color name="ok">#4CAF50</color>
+    <color name="info">#2196F3</color>
+    <color name="warn">#FF9800</color>
+    <color name="error">#F44336</color>
+
+    <!-- Gradient Colors for UI Elements -->
+    <color name="gradient_blue_start">#2196F3</color>
+    <color name="gradient_blue_end">#1976D2</color>
+    <color name="gradient_purple_start">#9C27B0</color>
+    <color name="gradient_purple_end">#7B1FA2</color>
+    <color name="gradient_green_start">#4CAF50</color>
+    <color name="gradient_green_end">#388E3C</color>
+    <color name="gradient_orange_start">#FF9800</color>
+    <color name="gradient_orange_end">#F57C00</color>
+
+    <!-- Card and Button Colors -->
+    <color name="card_bg">#FFFFFF</color>
+    <color name="card_stroke">#20000000</color>
+    <color name="button_bg">#2196F3</color>
+    <color name="button_text">#FFFFFF</color>
+    <color name="toggle_on">#9C27B0</color>
+    <color name="toggle_off">#BDBDBD</color>
+
+    <!-- Glass Effect Colors -->
     <color name="glass_top">#F2FFFFFF</color>
     <color name="glass_bottom">#F5ECECF1</color>
     <color name="glass_line">#1F000000</color>
 
-    <color name="dialog_message">#FF3C3C43</color>
-    <color name="dialog_input_fill">#FFE9E9EB</color>
+    <!-- DialogColors -->
+    <color name="dialog_bg">#FFFFFF</color>
+    <color name="dialog_message">#424242</color>
+    <color name="dialog_input_fill">#F5F5F5</color>
 
-    <color name="segment_track">#FFE9E9EB</color>
-    <color name="segment_selected">#FFFFFFFF</color>
+    <!-- Segment Control -->
+    <color name="segment_track">#E0E0E0</color>
+    <color name="segment_selected">#FFFFFF</color>
 
+    <!-- Quick Actions -->
     <color name="quick_ripple">#1F000000</color>
     <color name="quick_tile_top">#F2FFFFFF</color>
     <color name="quick_tile_bottom">#E6E3E8EF</color>
@@ -34,4 +75,16 @@
     <color name="quick_power_progress">#FFD70015</color>
     <color name="quick_handle_top">#F2FFFFFF</color>
     <color name="quick_handle_bottom">#E6E3E8EF</color>
+
+    <!-- Category Icon Colors -->
+    <color name="cat_device">#78909C</color>
+    <color name="cat_display">#5C6BC0</color>
+    <color name="cat_controls">#AB47BC</color>
+    <color name="cat_apps">#66BB6A</color>
+    <color name="cat_hardware">#42A5F5</color>
+    <color name="cat_language">#26A69A</color>
+    <color name="cat_support">#26A69A</color>
+    <color name="cat_about">#FFA726</color>
+    <color name="cat_customization">#EC407A</color>
+    <color name="cat_modes">#7E57C2</color>
 </resources>

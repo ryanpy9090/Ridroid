@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Safari Browser Colors - iOS Style -->
+    <color name="safari_bg">#F2F2F7</color>
+    <color name="safari_bar_bg">#FFFFFF</color>
+    <color name="safari_address_bg">#E5E5EA</color>
+    <color name="safari_text">#000000</color>
+    <color name="safari_text_secondary">#8E8E93</color>
+    <color name="safari_tint">#007AFF</color>
+    <color name="safari_private_bg">#1C1C1E</color>
+    <color name="safari_private_bar">#2C2C2E</color>
+    <color name="safari_private_address">#3A3A3C</color>
+    <color name="safari_private_tint">#5E5CE6</color>
+    <color name="safari_divider">#C6C6C8</color>
+    <color name="safari_reload">#34C759</color>
+    <color name="safari_reader">#FF9500</color>
+</resources>

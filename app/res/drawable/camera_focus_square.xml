@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- iOS Camera Focus Square -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <stroke
+        android:width="2dp"
+        android:color="@color/camera_focus_square" />
+    <corners android:radius="4dp" />
+    <solid android:color="@android:color/transparent" />
+    <size
+        android:width="80dp"
+        android:height="80dp" />
+</shape>

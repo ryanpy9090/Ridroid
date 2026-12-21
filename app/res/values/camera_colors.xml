@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Camera UI Colors - iOS Style -->
+    <color name="camera_bg">#000000</color>
+    <color name="camera_controls_bg">#80000000</color>
+    <color name="camera_capture_btn">#FFFFFF</color>
+    <color name="camera_capture_btn_outer">#33FFFFFF</color>
+    <color name="camera_record_btn">#F44336</color>
+    <color name="camera_mode_selected">#FFFF9500</color>
+    <color name="camera_mode_unselected">#99FFFFFF</color>
+    <color name="camera_focus_square">#FFFF9500</color>
+    <color name="camera_zoom_indicator">#B3FFFFFF</color>
+    <color name="camera_flash_active">#FFFFCC00</color>
+    <color name="camera_night_indicator">#FF2196F3</color>
+    <color name="camera_gallery_border">#FFFFFFFF</color>
+    <color name="camera_timer">#FFFFFFFF</color>
+    <color name="camera_grid">#40FFFFFF</color>
+    <color name="camera_exposure_slider">#FFFFFFFF</color>
+    <color name="camera_aperture_bg">#80000000</color>
+
+    <!-- iOS Camera Mode Colors -->
+    <color name="camera_mode_photo">#FFFFFFFF</color>
+    <color name="camera_mode_video">#FFF44336</color>
+    <color name="camera_mode_portrait">#FFFFFFF</color>
+    <color name="camera_mode_night">#FF2196F3</color>
+    <color name="camera_mode_slow_mo">#FF9C27B0</color>
+    <color name="camera_mode_time_lapse">#FF9E9E9E</color>
+</resources>

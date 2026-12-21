@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- FPS Settings Colors -->
+    <color name="fps_120">#FF34C759</color>
+    <color name="fps_60">#FF007AFF</color>
+    <color name="fps_auto">#FF9500</color>
+    <color name="fps_selected_bg">#337AFF</color>
+    <color name="fps_card_bg">#FFFFFF</color>
+    <color name="fps_card_selected">#F0F5FF</color>
+</resources>

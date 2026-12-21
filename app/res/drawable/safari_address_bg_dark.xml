@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Safari Address Bar Background Dark (Private Mode) -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/safari_private_address" />
+    <corners android:radius="12dp" />
+</shape>

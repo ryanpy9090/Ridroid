@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package dev.idroid.panel;
+package com.ridroid.app;
 
 import android.view.InputDevice;
 import android.view.MotionEvent;

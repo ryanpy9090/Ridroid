@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- iOS Camera Capture Button Outer Ring -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <stroke
+        android:width="4dp"
+        android:color="@color/camera_capture_btn_outer" />
+    <size
+        android:width="80dp"
+        android:height="80dp" />
+</shape>
