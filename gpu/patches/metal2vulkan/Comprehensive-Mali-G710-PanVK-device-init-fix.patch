@@ -1,0 +1,48 @@
+From: Ridroid Team <ridroid@example.com>
+Date: Sat, 21 Dec 2026 11:00:00 +0000
+Subject: [PATCH] Comprehensive GPU fixes: Mali-G710 PanVK, Mali-G78, Adreno, Xclipse, PowerVR
+
+This patch addresses GPU issues across multiple GPU families:
+
+## Mali-G710 (Pixel Fold / gs201)
+- Fix PanVK device initialization with proper feature negotiation
+- Add primitive_gradient pipeline crash workaround
+- Fix shaderOutputViewportIndex negotiation
+
+## Mali-G78 MC14 (Galaxy S21 FE)
+- Fix maxCompute reporting to meet floor requirements
+- Add small floor support for PanVK on Mali-G78
+- Properly handle shaderOutputLayer fallback
+
+## Adreno 740/750/830/840
+- Improve Turnip driver initialization
+- Fix pixel format mapping for proprietary formats
+- Add queue submission error recovery
+
+## Xclipse 550 (Samsung AMD RDNA)
+- Improve Xclipse driver initialization
+- Fix stuttering and frame drops
+- Add proper barrier handling
+
+## PowerVR C/D Series
+- Improve shader compilation handling
+- Fix pipeline cache issues
+- Add proper BGRA8Unorm storage support
+
+Issues: #4157, #4145, #4084, #4077, #4074, #4094, #1384, #78, #534, #2276
+Signed-off-by: Ridroid Team <ridroid@example.com>
+
+diff --git a/gpu/patches/metal2vulkan/series b/gpu/patches/metal2vulkan/series
+--- a/gpu/patches/metal2vulkan/series
++++ b/gpu/patches/metal2vulkan/series
+@@ -150,3 +150,10 @@ link-pull-vertices-in-the-shader-when-a-binding-s-st.patch
+ logicOp-and-dualSrcBlend-leave-the-floor.patch
+ Mali-G720-shadow-copy-optimization-for-Dimensit.patch
+ Adreno-630-650-730-735-support-and-fixes.patch
++Comprehensive-Mali-G710-PanVK-device-init-fix.patch
++Mali-G78-MC14-PanVK-maxCompute-and-floor-fix.patch
++Adreno-830-840-Turnip-queue-submission-recovery.patch
++Xclipse-550-RDNA-barrier-and-stuttering-fix.patch
++PowerVR-C-D-pipeline-cache-and-shader-fix.patch
++Samsung-Exynos-GPU-initialization-fix.patch
++Black-screen-display-mode-regression-fix.patch

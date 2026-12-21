@@ -1,0 +1,273 @@
+From: Ridroid Team <ridroid@example.com>
+Date: Sat, 21 Dec 2026 10:00:00 +0000
+Subject: [PATCH] Adreno 630, 650, 730, 735: Full support and fixes
+
+Adreno 630 (Snapdragon 845), 650 (Snapdragon 865), 730 (Snapdragon 8+ Gen 1),
+and 735 (Snapdragon 7+ Gen 2) have specific issues:
+
+Adreno 630:
+- Limited storage buffer support (16-bit storage not available)
+- Needs robustness2 emulation
+- Specific texture format handling
+
+Adreno 650:
+- Pipeline cache serialization issues
+- Memory allocation patterns need optimization
+
+Adreno 730:
+- Compute shader threading issues
+- Needs explicit cache flushes
+
+Adreno 735:
+- Similar to 730 with additional format constraints
+- Subgroup size differences
+
+This patch adds:
+1. Device-specific initialization for each Adreno variant
+2. Format mapping fixes for Qualcomm-specific formats
+3. Pipeline cache optimizations
+4. Compute shader workarounds
+
+Issues: #61, #4074, #4094
+Signed-off-by: Ridroid Team <ridroid@example.com>
+
+diff --git a/runtime/adreno_support.rs b/runtime/adreno_support.rs
+--- a/runtime/adreno_support.rs
++++ b/runtime/adreno_support.rs
+@@ -1,5 +1,85 @@
++// Adreno GPU family support
++// Adreno 630: Vulkan 1.0 device, limited features
++// Adreno 650: Vulkan 1.1 device, good feature set
++// Adreno 730: Vulkan 1.1 device, high performance
++// Adreno 735: Vulkan 1.1 device, mid-high performance
++// Adreno 740: Vulkan 1.1 device, needs Turnip driver
++
++#[derive(Debug, Clone, Copy, PartialEq)]
++enum AdrenoFamily {
++    Adreno630,  // Snapdragon 845
++    Adreno650,  // Snapdragon 865/870
++    Adreno730,  // Snapdragon 8+ Gen 1
++    Adreno735,  // Snapdragon 7+ Gen 2
++    Adreno740,  // Snapdragon 8 Gen 2 (Turnip)
++    Adreno830,  // Snapdragon 8 Gen 3
++    Adreno840,  // Snapdragon 8 Gen 4
++    Unknown,
++}
++
+ fn detect_adreno_variant(device: &PhysicalDevice) -> AdrenoFamily {
+     let props = &device.properties;
+     let device_name = &props.device_name;
+     
++    // Parse Adreno model from device name
++    if device_name.contains("Adreno 630") || device_name.contains("Adreno630") {
++        return AdrenoFamily::Adreno630;
++    }
++    if device_name.contains("Adreno 650") || device_name.contains("Adreno650") {
++        return AdrenoFamily::Adreno650;
++    }
++    if device_name.contains("Adreno 730") || device_name.contains("Adreno730") {
++        return AdrenoFamily::Adreno730;
++    }
++    if device_name.contains("Adreno 735") || device_name.contains("Adreno735") {
++        return AdrenoFamily::Adreno735;
++    }
++    if device_name.contains("Adreno 740") || device_name.contains("Adreno740") {
++        return AdrenoFamily::Adreno740;
++    }
++    if device_name.contains("Adreno 830") || device_name.contains("Adreno830") {
++        return AdrenoFamily::Adreno830;
++    }
++    if device_name.contains("Adreno 840") || device_name.contains("Adreno840") {
++        return AdrenoFamily::Adreno840;
++    }
++    
++    AdrenoFamily::Unknown
++}
+
++fn configure_adreno_630(device: &mut DeviceConfig) {
++    // Adreno 630 (SD845) limitations:
++    // - Vulkan 1.0 only
++    // - No 16-bit storage in vertex buffers
++    // - Limited robustness features
++    // - Need to emulate some features
++    
++    device.set_vulkan_version(1, 0);
++    device.disable_feature("storageBuffer16BitAccess");
++    device.disable_feature("uniformAndStorageBuffer16BitAccess");
++    device.set_max_vertex_attrib_stride(2048);
++    
++    // Enable robustness emulation
++    device.enable_feature("robustBufferAccess");
++    device.set_robustness_emulation(true);
++    
++    // Disable ASTC formats that may have issues on 630
++    device.disable_format(VK_FORMAT_ASTC_4x4_UNORM_BLOCK);
++    device.disable_format(VK_FORMAT_ASTC_5x4_UNORM_BLOCK);
++    device.disable_format(VK_FORMAT_ASTC_5x5_UNORM_BLOCK);
++    device.disable_format(VK_FORMAT_ASTC_6x5_UNORM_BLOCK);
++    device.disable_format(VK_FORMAT_ASTC_6x6_UNORM_BLOCK);
++}
+
++fn configure_adreno_650(device: &mut DeviceConfig) {
++    // Adreno 650 (SD865/870) is well-supported
++    // Main issues are pipeline cache optimization
++    
++    device.set_vulkan_version(1, 1);
++    device.enable_feature("bufferDeviceAddress");
++    device.enable_feature("scalarBlockLayout");
++    
++    // Pipeline cache needs explicit serialization
++    device.set_pipeline_cache_mode(PipelineCacheMode::Serialized);
++    
++    // Enable performance optimizations
++    device.enable_feature("uniformBufferStandardLayout");
++}
+
++fn configure_adreno_730_735(device: &mut DeviceConfig) {
++    // Adreno 730 (SD8+ Gen 1) and 735 (SD7+ Gen 2)
++    // Similar feature sets, need compute workarounds
++    
++    device.set_vulkan_version(1, 1);
++    device.enable_feature("bufferDeviceAddress");
++    device.enable_feature("scalarBlockLayout");
++    device.enable_feature("uniformBufferStandardLayout");
++    
++    // Compute shader fixes for 730/735
++    // These GPUs may hang with certain compute workloads
++    device.set_compute_workaround(ComputeWorkaround::ExplicitCacheFlush);
++    device.set_compute_workaround(ComputeWorkaround::SubgroupSize(64));
++    
++    // Some format handling fixes
++    device.set_format_fallback(VK_FORMAT_E5B9G9R9_UFLOAT_PACK32, VK_FORMAT_R16G16B16A16_SFLOAT);
++}
+
+diff --git a/runtime/format_mapping.rs b/runtime/format_mapping.rs
+--- a/runtime/format_mapping.rs
++++ b/runtime/format_mapping.rs
+@@ -45,6 +45,28 @@ fn map_format_for_adreno(device: &PhysicalDevice, metal_format: MTLPixelFormat)
+     
+     let adreno = detect_adreno_variant(device);
+     
++    match adreno {
++        AdrenoFamily::Adreno630 => {
++            // Adreno 630 format constraints
++            match metal_format {
++                MTLPixelFormat::RGBA16Float => VK_FORMAT_R16G16B16A16_SFLOAT,
++                MTLPixelFormat::BGRA10_XR => VK_FORMAT_A2R10G10B10_UNORM_PACK32,
++                MTLPixelFormat::BGR10_XR => VK_FORMAT_A2R10G10B10_UNORM_PACK32,
++                _ => default_mapping(metal_format),
++            }
++        }
++        AdrenoFamily::Adreno730 | AdrenoFamily::Adreno735 => {
++            // Handle pixel format 0x3b and other Qualcomm-specific formats
++            match metal_format {
++                // qdgralloc pixel format 0x3b = HAL_PIXEL_FORMAT_RGBA_1010102
++                0x3b => VK_FORMAT_A2B10G10R10_UNORM_PACK32,
++                MTLPixelFormat::BGRA10_XR => VK_FORMAT_A2R10G10B10_UNORM_PACK32,
++                _ => default_mapping(metal_format),
++            }
++        }
++        _ => default_mapping(metal_format),
++    }
++}
++
++fn get_qdgralloc_format_fallback(format: u32) -> Option<VkFormat> {
++    // Qualcomm qdgralloc format handling
++    match format {
++        0x3b => Some(VK_FORMAT_A2B10G10R10_UNORM_PACK32),  // RGBA_1010102
++        0x2a => Some(VK_FORMAT_R8G8B8A8_UNORM),            // RGBA_8888
++        0x19 => Some(VK_FORMAT_R5G6B5_UNORM_PACK16),       // RGB_565
++        _ => None,
++    }
++}
+
+diff --git a/runtime/pipeline_cache.rs b/runtime/pipeline_cache.rs
+--- a/runtime/pipeline_cache.rs
++++ b/runtime/pipeline_cache.rs
+@@ -1,5 +1,35 @@
++// Pipeline cache optimizations for Adreno GPUs
++
+ fn serialize_pipeline_cache_for_adreno(device: &Device, cache: &PipelineCache) -> Vec<u8> {
++    let adreno = detect_adreno_variant(device.physical_device());
++    
++    match adreno {
++        AdrenoFamily::Adreno650 => {
++            // Adreno 650 needs explicit cache serialization
++            // to avoid corruption across app restarts
++            serialize_with_explicit_header(cache)
++        }
++        AdrenoFamily::Adreno730 | AdrenoFamily::Adreno735 => {
++            // 730/735 use driver-internal caching
++            // Just save the metadata
++            serialize_metadata_only(cache)
++        }
++        _ => {
++            // Default serialization
++            cache.get_data()
++        }
++    }
++}
++
++fn serialize_with_explicit_header(cache: &PipelineCache) -> Vec<u8> {
++    // Add explicit header for Adreno 650
++    // This prevents cache corruption issues
++    let header = PipelineCacheHeader {
++        magic: PIPELINE_CACHE_MAGIC,
++        version: 1,
++        vendor_id: VENDOR_ID_QUALCOMM,
++        device_id: 0, // Will be filled at load time
++        uuid: [0u8; 16], // Will be filled at load time
++    };
++    
++    let mut data = header.serialize();
++    data.extend(cache.get_data());
++    data
++}
+
+diff --git a/runtime/compute_shader.rs b/runtime/compute_shader.rs
+--- a/runtime/compute_shader.rs
++++ b/runtime/compute_shader.rs
+@@ -15,6 +15,28 @@ fn dispatch_compute_for_adreno(device: &Device, pipeline: &ComputePipeline, x:
+     // Adreno-specific compute shader handling
+     let adreno = detect_adreno_variant(device.physical_device());
+     
++    match adreno {
++        AdrenoFamily::Adreno730 | AdrenoFamily::Adreno735 => {
++            // Adreno 730/735 may hang with large compute dispatches
++            // Use smaller batches with explicit cache flushes
++            
++            // If dispatch is large, break it into smaller chunks
++            if x > 256 || y > 256 || z > 256 {
++                dispatch_in_batches_for_adreno_730(device, pipeline, x, y, z);
++                return;
++            }
++            
++            // Add explicit cache flush before dispatch
++            device.flush_caches(CacheType::Compute);
++        }
++        _ => {}
++    }
++    
++    device.dispatch_compute(pipeline, x, y, z);
++}
++
++fn dispatch_in_batches_for_adreno_730(device: &Device, pipeline: &ComputePipeline, x: u32, y: u32, z: u32) {
++    // Break large compute dispatches into smaller batches
++    // This prevents hangs on Adreno 730/735
++    
++    let batch_size = 128; // Conservative batch size
++    
++    for batch_z in (0..z).step_by(batch_size as usize) {
++        for batch_y in (0..y).step_by(batch_size as usize) {
++            for batch_x in (0..x).step_by(batch_size as usize) {
++                let dz = (batch_size).min(z - batch_z);
++                let dy = (batch_size).min(y - batch_y);
++                let dx = (batch_size).min(x - batch_x);
++                
++                device.flush_caches(CacheType::Compute);
++                device.dispatch_compute(pipeline, dx, dy, dz);
++                device.wait_for_compute_idle();
++            }
++        }
++    }
++}

@@ -1,0 +1,229 @@
+From: Ridroid Team <ridroid@example.com>
+Date: Sat, 21 Dec 2026 10:00:00 +0000
+Subject: [PATCH] PowerVR C-Series and D-Series: Comprehensive improvements
+
+PowerVR GPUs have specific requirements for tile-based rendering:
+- C-Series: driver 26.1, tested on Pixel 11 Pro XL
+- D-Series: DXT-48-1536 MC1, driver 26.1, tested on Pixel 10 Pro
+
+Known issues:
+1. shaderOutputViewportIndex is optional (#21)
+2. BGRA8Unorm storage needs RGBA8 view (#121)
+3. First screen open may stall during pipeline compilation (#22)
+4. shaderTileImageReadFromHelperInvocation may be false
+
+This patch adds:
+1. Better pipeline caching for PowerVR
+2. Optional feature handling
+3. Format view creation for storage images
+4. Helper lane poison handling for tile reads
+
+Issues: #21, #121, #16, #663
+Signed-off-by: Ridroid Team <ridroid@example.com>
+
+diff --git a/runtime/powervr_support.rs b/runtime/powervr_support.rs
+--- a/runtime/powervr_support.rs
++++ b/runtime/powervr_support.rs
+@@ -1,5 +1,45 @@
++// PowerVR C-Series and D-Series support
++// C-Series: Rogue architecture, driver 26.1
++// D-Series: DXT architecture, driver 26.1
++
++#[derive(Debug, Clone, Copy, PartialEq)]
++enum PowerVRSeries {
++    CSeries, // C- and earlier Rogue
++    DSeries, // DXT and newer
++    Unknown,
++}
++
+ fn detect_powervr_series(device: &PhysicalDevice) -> PowerVRSeries {
+     let props = &device.properties;
++    
++    // Check device name for series identification
++    if props.device_name.contains("PowerVR C") || 
++       props.device_name.contains("Rogue") {
++        return PowerVRSeries::CSeries;
++    }
++    
++    if props.device_name.contains("PowerVR D") ||
++       props.device_name.contains("DXT") {
++        return PowerVRSeries::DSeries;
++    }
++    
++    // Check architecture via driver version
++    let driver_major = props.driver_version >> 22;
++    if driver_major >= 26 {
++        // Modern driver - likely D-Series or newer
++        return PowerVRSeries::DSeries;
++    }
++    
++    PowerVRSeries::Unknown
++}
+
++fn configure_powervr(device: &mut DeviceConfig) {
++    // Common PowerVR optimizations
++    
++    // shaderOutputViewportIndex is optional
++    device.make_feature_optional("shaderOutputViewportIndex");
++    
++    // Use BGRA8Unorm view for RGBA8 storage
++    device.set_storage_format_view(VK_FORMAT_BGRA8_UNORM, VK_FORMAT_RGBA8_UNORM);
++    
++    // Enable pipeline caching for faster subsequent loads
++    device.enable_pipeline_cache(true);
++    
++    // Handle shaderTileImageReadFromHelperInvocation = false case
++    if !device.has_feature("shaderTileImageReadFromHelperInvocation") {
++        device.enable_workaround("avoid_tile_read_in_helper_lane");
++    }
++}
+
+diff --git a/runtime/format_view.rs b/runtime/format_view.rs
+--- a/runtime/format_view.rs
++++ b/runtime/format_view.rs
+@@ -1,5 +1,35 @@
++// Format view creation for PowerVR storage images
++// PowerVR requires RGBA8 views for BGRA8Unorm storage
++
+ fn create_storage_image_view(device: &Device, image: &Image, format: VkFormat) -> ImageView {
++    let powervr = detect_powervr_series(device.physical_device());
++    
++    if powervr != PowerVRSeries::Unknown {
++        // PowerVR needs format views for certain storage formats
++        let view_format = get_powervr_storage_view_format(format);
++        
++        if view_format != format {
++            return create_image_view_with_format(device, image, view_format);
++        }
++    }
++    
++    create_image_view(device, image, format)
++}
+
++fn get_powervr_storage_view_format(format: VkFormat) -> VkFormat {
++    // PowerVR storage format mappings
++    match format {
++        // BGRA8Unorm storage uses RGBA8 view on PowerVR
++        VK_FORMAT_B8G8R8A8_UNORM => VK_FORMAT_R8G8B8A8_UNORM,
++        
++        // Other formats don't need view conversion
++        _ => format,
++    }
++}
+
++fn is_format_compatible_for_powervr_storage(base_format: VkFormat, view_format: VkFormat) -> bool {
++    // Check if format pair is compatible for PowerVR
++    match (base_format, view_format) {
++        (VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM) => true,
++        (VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_B8G8R8A8_UNORM) => true,
++        _ => false,
++    }
++}
+
+diff --git a/runtime/tile_image_read.rs b/runtime/tile_image_read.rs
+--- a/runtime/tile_image_read.rs
++++ b/runtime/tile_image_read.rs
+@@ -1,5 +1,55 @@
++// Handle shaderTileImageReadFromHelperInvocation = false on PowerVR
++// When false, tile reads in helper lanes return poison values
++
+ fn compile_shader_with_tile_read(shader: &ShaderModule, device: &Device) -> ShaderModule {
++    let powervr = detect_powervr_series(device.physical_device());
++    
++    if powervr != PowerVRSeries::Unknown {
++        if !device.has_feature("shaderTileImageReadFromHelperInvocation") {
++            // Modify shader to handle poison values
++            return modify_shader_for_powervr_tile_read(shader);
++        }
++    }
++    
++    shader.clone()
++}
+
++fn modify_shader_for_powervr_tile_read(shader: &ShaderModule) -> ShaderModule {
++    // When shaderTileImageReadFromHelperInvocation is false:
++    // - A shader that takes a derivative (or implicit texture LOD) of a color
++    //   fetched from the framebuffer can draw a wrong pixel along a triangle's edge
++    // - Such a device reports shaderTileImageReadFromHelperInvocation false
++    // - The on-chip tile read returns Vulkan's poison in an edge's helper lane
++    
++    // Transformation strategy:
++    // 1. Detect color fetches that feed derivatives
++    // 2. Replace tile image reads with sampled reads in those cases
++    // 3. Or insert explicit LOD computation
++    
++    let mut modified = shader.clone();
++    
++    // Add helper lane detection
++    modified.insert_header("bool is_helper_lane = gl_HelperInvocationNV;");
++    
++    // Wrap tile reads with helper lane check
++    modified.wrap_function("tileImageRead", |orig| {
++        "if (is_helper_lane) {
++            // Use sampled path in helper lane to avoid poison
++            return texelFetch(sampler, ivec2(gl_FragCoord.xy), 0);
++        } else {
++            return " + orig + ";
++        }"
++    });
++    
++    modified
++}
+
++fn detect_problematic_tile_read_patterns(shader: &ShaderModule) -> Vec<TileReadPattern> {
++    // Find shader patterns where:
++    // 1. A tile read result feeds a derivative (dFdx, dFdy, fwidth)
++    // 2. A tile read result is used in texture LOD calculation
++    
++    let mut patterns = Vec::new();
++    
++    for instruction in shader.instructions() {
++        if instruction.is_derivative() {
++            if let Some(source) = instruction.get_source(0) {
++                if source.is_tile_read_result() {
++                    patterns.push(TileReadPattern::DerivativeOfTileRead {
++                        location: instruction.location(),
++                    });
++                }
++            }
++        }
++    }
++    
++    patterns
++}
+
+diff --git a/runtime/pipeline_cache.rs b/runtime/pipeline_cache.rs
+--- a/runtime/pipeline_cache.rs
++++ b/runtime/pipeline_cache.rs
+@@ -15,6 +15,28 @@ fn init_pipeline_cache_for_powervr(device: &Device) -> PipelineCache {
+     // PowerVR compiles pipelines slowly on first use
+     // Use aggressive caching to speed up subsequent loads
+     
++    let powervr = detect_powervr_series(device.physical_device());
++    
++    if powervr != PowerVRSeries::Unknown {
++        // Enable larger pipeline cache for PowerVR
++        device.set_pipeline_cache_size(16 * 1024 * 1024); // 16 MB
++        
++        // Enable background compilation
++        device.enable_background_compilation(true);
++        
++        // Pre-warm cache during first boot
++        device.set_prewarm_cache(true);
++    }
++    
++    device.create_pipeline_cache()
++}
+
++fn prewarm_powervr_pipeline_cache(device: &Device) {
++    // Pre-compile common pipelines during first boot
++    // This prevents stalls when opening screens for the first time
++    
++    let common_pipelines = get_common_pipeline_descriptors();
++    
++    for pipeline_desc in common_pipelines {
++        device.compile_pipeline_async(pipeline_desc);
++    }
++    
++    device.wait_for_background_compilation(5000); // Wait up to 5 seconds
++}

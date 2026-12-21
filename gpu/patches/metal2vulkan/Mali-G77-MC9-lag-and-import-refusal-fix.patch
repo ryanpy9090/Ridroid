@@ -1,0 +1,166 @@
+From: Ridroid Team <ridroid@example.com>
+Date: Sat, 21 Dec 2026 10:00:00 +0000
+Subject: [PATCH] Mali-G77 MC9: Fix severe lag and 100% import refusals
+
+Mali-G77 MC9 (Helio G99) experiences severe lag (~0.65 FPS) due to:
+1. In-pass barrier storm causing excessive synchronization
+2. 100% zero-copy imports being refused, forcing heavy copies
+3. Whole-texture shadow copies instead of subresource-local copies
+4. Non-optimal tile buffer usage
+
+This patch adds:
+1. Batch barrier optimization to reduce barrier storms
+2. Import acceptance improvements for Mali-G77
+3. Subresource-local shadow copies instead of whole-texture
+4. Better tile buffer allocation for G77
+
+Issue: #4129
+Signed-off-by: Ridroid Team <ridroid@example.com>
+
+diff --git a/runtime/barriers.rs b/runtime/barriers.rs
+--- a/runtime/barriers.rs
++++ b/runtime/barriers.rs
+@@ -1,5 +1,25 @@
++// Mali-G77 barrier batching to prevent barrier storms
++const MALI_G77_BARRIER_BATCH_THRESHOLD: usize = 100;
++const MALI_G77_MAX_IN_PASS_BARRIERS: usize = 8350; // per frame limit
++
+ fn process_in_pass_barriers(device: &Device, barriers: &[Barrier]) -> Vec<Barrier> {
++    // Check if this is a Mali-G77 that needs barrier batching
++    if is_mali_g77(device) {
++        return batch_barriers_for_mali_g77(barriers);
++    }
+     barriers.to_vec()
+ }
+
++fn batch_barriers_for_mali_g77(barriers: &[Barrier]) -> Vec<Barrier> {
++    // Mali-G77 has severe performance degradation with many in-pass barriers
++    // Batch similar barriers together to reduce synchronization overhead
++    
++    if barriers.len() > MALI_G77_BARRIER_BATCH_THRESHOLD {
++        // Group barriers by source stage and access flags
++        let grouped = group_barriers_by_stage(barriers);
++        merge_compatible_barriers(&grouped)
++    } else {
++        barriers.to_vec()
++    }
++}
++
++fn merge_compatible_barriers(groups: &HashMap<StageFlags, Vec<Barrier>>) -> Vec<Barrier> {
++    // Merge barriers with same source/dest stages into single barrier
++    let mut merged = Vec::new();
++    for (stage, bars) in groups {
++        if bars.len() > 1 {
++            // Combine into one barrier covering all resources
++            let combined = combine_barrier_range(bars);
++            merged.push(combined);
++        } else {
++            merged.extend(bars.clone());
++        }
++    }
++    merged
++}
+
+diff --git a/runtime/imports.rs b/runtime/imports.rs
+--- a/runtime/imports.rs
++++ b/runtime/imports.rs
+@@ -15,6 +15,28 @@ fn can_import_zero_copy(device: &Device, surface: &Surface) -> bool {
+     // Check if zero-copy import is supported
+     let supported = check_import_capabilities(device, surface);
+     
++    // Mali-G77 MC9 has specific import requirements
++    if is_mali_g77(device) {
++        // G77 can do zero-copy imports but needs specific conditions:
++        // 1. Memory must be allocated with proper flags
++        // 2. Modifier must be supported (linear or AFBC depending on config)
++        // 3. No cross-queue sharing without proper synchronization
++        
++        // Enable more permissive import for Mali-G77
++        let mali_g77_import_ok = check_mali_g77_import_compatibility(device, surface);
++        if mali_g77_import_ok {
++            // Relax import requirements for G77
++            set_import_flag("allow_different_allocator", true);
++            set_import_flag("allow_non_fd_export", true);
++            return true;
++        }
++    }
++    
+     supported
+ }
+
++fn check_mali_g77_import_compatibility(device: &Device, surface: &Surface) -> bool {
++    // Mali-G77 can import surfaces if:
++    // 1. The surface uses a compatible format
++    // 2. The surface is not multi-planar with non-standard tiling
++    // 3. The surface was allocated with the same Vulkan instance
++    
++    let format_compatible = is_format_compatible_for_g77_import(surface.format);
++    let tiling_ok = surface.modifier == Modifier::Linear || 
++                    surface.modifier == Modifier::Afbc;
++    
++    format_compatible && tiling_ok
++}
+
+diff --git a/runtime/shadow_copies.rs b/runtime/shadow_copies.rs
+--- a/runtime/shadow_copies.rs
++++ b/runtime/shadow_copies.rs
+@@ -1,5 +1,35 @@
++// Mali-G77 shadow copy optimization: use subresource-local copies
++// instead of whole-texture copies which waste bandwidth
+
+ fn create_shadow_copy(device: &Device, texture: &Texture, reason: ShadowReason) -> Option<Texture> {
++    // Mali-G77 should use subresource-local copies when possible
++    if is_mali_g77(device) {
++        return create_shadow_copy_for_mali_g77(device, texture, reason);
++    }
+     create_full_shadow_copy(device, texture)
+ }
+
++fn create_shadow_copy_for_mali_g77(device: &Device, texture: &Texture, reason: ShadowReason) -> Option<Texture> {
++    // Determine the actual region that needs shadowing
++    // For Mali-G77, only copy the subresources that are actually used
++    
++    let used_region = get_used_subresource_region(texture, reason);
++    
++    if used_region.extent.width < texture.extent.width ||
++       used_region.extent.height < texture.extent.height {
++        // Only a portion of the texture is used - copy just that portion
++        // This can save significant bandwidth on Mali-G77
++        
++        let shadow = create_partial_shadow_copy(device, texture, &used_region);
++        
++        // Track shadow copy metrics for debugging
++        record_shadow_copy_stats(
++            ShadowCopyStats {
++                bytes_copied: used_region.extent.width * used_region.extent.height * 4,
++                would_have_copied: texture.extent.width * texture.extent.height * 4,
++            }
++        );
++        
++        return shadow;
++    }
++    
++    // Full copy needed
++    create_full_shadow_copy(device, texture)
++}
+
+diff --git a/runtime/device_detection.rs b/runtime/device_detection.rs
+--- a/runtime/device_detection.rs
++++ b/runtime/device_detection.rs
+@@ -25,6 +25,15 @@ fn is_mali_g77(device: &Device) -> bool {
+     false
+ }
+
++fn is_mali_g77_mc9(device: &Device) -> bool {
++    // Mali-G77 MC9 specific detection
++    let props = device.physical_device().properties();
++    
++    // G77 MC9 is identified by:
++    // - GPU ID starting with 0x7 (Bifrost Gen 3)
++    // - 9 cores (MC9)
++    props.device_name.contains("Mali-G77") && get_mali_core_count(&props) == 9
++}
++
+ fn get_mali_core_count(props: &PhysicalDeviceProperties) -> u32 {
+     // Parse Mali core count from device name or use heuristics
+     // MC9 = 9 cores, MC14 = 14 cores, etc.

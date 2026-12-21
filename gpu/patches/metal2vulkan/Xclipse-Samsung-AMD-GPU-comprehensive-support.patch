@@ -1,0 +1,249 @@
+From: Ridroid Team <ridroid@example.com>
+Date: Sat, 21 Dec 2026 10:00:00 +0000
+Subject: [PATCH] Xclipse (Samsung/AMD GPU): Comprehensive support
+
+Samsung Xclipse GPUs are AMD RDNA-based GPUs used in Exynos chipsets:
+- Xclipse 920: Exynos 2200
+- Xclipse 540: Exynos 2400
+- Xclipse 550: Exynos 1480/1580 (Galaxy A57)
+
+Issues:
+1. Stuttering and frame drops (#4077)
+2. Pipeline compilation delays
+3. Different suboptimal rendering path
+4. Memory management differences from Adreno/Mali
+
+This patch adds:
+1. Xclipse device detection and configuration
+2. AMD RDNA-specific optimizations
+3. Pipeline compilation improvements
+4. Memory allocation optimizations
+
+Issue: #4077
+Signed-off-by: Ridroid Team <ridroid@example.com>
+
+diff --git a/runtime/xclipse_support.rs b/runtime/xclipse_support.rs
+--- a/runtime/xclipse_support.rs
++++ b/runtime/xclipse_support.rs
+@@ -1,5 +1,75 @@
++// Samsung Xclipse GPU support (AMD RDNA-based)
++// Xclipse 920: Exynos 2200, RDNA2
++// Xclipse 540: Exynos 2400, RDNA3
++// Xclipse 550: Exynos 1480/1580, RDNA2
++
++#[derive(Debug, Clone, Copy, PartialEq)]
++enum XclipseVariant {
++    Xclipse920, // Exynos 2200, RDNA2, 3 WGP
++    Xclipse540, // Exynos 2400, RDNA3, 4 WGP
++    Xclipse550, // Exynos 1480/1580, RDNA2, 2 WGP
++    Unknown,
++}
++
+ fn detect_xclipse_variant(device: &PhysicalDevice) -> XclipseVariant {
+     let props = &device.properties;
++    
++    // Check device name for Xclipse identification
++    if props.device_name.contains("Xclipse 920") {
++        return XclipseVariant::Xclipse920;
++    }
++    if props.device_name.contains("Xclipse 540") {
++        return XclipseVariant::Xclipse540;
++    }
++    if props.device_name.contains("Xclipse 550") {
++        return XclipseVariant::Xclipse550;
++    }
++    
++    // Samsung Exynos with AMD GPU
++    if props.vendor_id == VENDOR_ID_SAMSUNG || 
++       props.device_name.contains("Exynos") {
++        // Try to detect via device ID
++        match props.device_id {
++            0x920 => return XclipseVariant::Xclipse920,
++            0x540 => return XclipseVariant::Xclipse540,
++            0x550 => return XclipseVariant::Xclipse550,
++            _ => {}
++        }
++    }
++    
++    XclipseVariant::Unknown
++}
+
++fn configure_xclipse(device: &mut DeviceConfig, variant: XclipseVariant) {
++    // Common Xclipse/AMD RDNA optimizations
++    
++    // AMD GPUs prefer scalar block layout
++    device.enable_feature("scalarBlockLayout");
++    device.enable_feature("uniformBufferStandardLayout");
++    
++    // Enable robust access features
++    device.enable_feature("robustBufferAccess");
++    device.enable_feature("robustImageAccess");
++    
++    // AMD-specific optimizations
++    device.enable_feature("shaderFloat16");
++    device.enable_feature("shaderInt8");
++    
++    match variant {
++        XclipseVariant::Xclipse550 => {
++            // Xclipse 550 has fewer resources
++            device.set_max_framebuffer_size(4096);
++            device.set_pipeline_cache_size(8 * 1024 * 1024);
++            
++            // Reduce stuttering by pre-compiling
++            device.enable_background_compilation(true);
++        }
++        XclipseVariant::Xclipse540 => {
++            // RDNA3 has advanced features
++            device.enable_feature("shaderFloat16");
++            device.enable_feature("bufferDeviceAddress");
++        }
++        _ => {}
++    }
++}
+
+diff --git a/runtime/render_pass.rs b/runtime/render_pass.rs
+--- a/runtime/render_pass.rs
++++ b/runtime/render_pass.rs
+@@ -45,6 +45,35 @@ fn create_render_pass_for_xclipse(device: &Device, info: &RenderPassCreateInfo)
+     // Xclipse (AMD RDNA) has different render pass behavior than Mali/Adreno
+     // It's a traditional immediate-mode renderer, not tile-based
+     
++    let variant = detect_xclipse_variant(device.physical_device());
++    
++    if variant != XclipseVariant::Unknown {
++        // AMD GPUs benefit from explicit transitions
++        // Not tile-based, so no need for subpass optimization
++        
++        // Use explicit image layout transitions
++        info.subpasses.iter_mut().for_each(|subpass| {
++            for attachment in &mut subpass.color_attachments {
++                attachment.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
++            }
++            if let Some(ref mut depth) = subpass.depth_stencil_attachment {
++                depth.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
++            }
++        });
++        
++        // Add explicit dependencies between subpasses
++        for i in 0..info.subpasses.len() - 1 {
++            info.dependencies.push(VkSubpassDependency {
++                src_subpass: i as u32,
++                dst_subpass: (i + 1) as u32,
++                src_stage_mask: VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
++                dst_stage_mask: VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
++                src_access_mask: VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
++                dst_access_mask: VK_ACCESS_INPUT_ATTACHMENT_READ_BIT,
++                dependency_flags: 0,
++            });
++        }
++    }
++    
++    create_render_pass(device, info)
++}
+
+diff --git a/runtime/pipeline_compilation.rs b/runtime/pipeline_compilation.rs
+--- a/runtime/pipeline_compilation.rs
++++ b/runtime/pipeline_compilation.rs
+@@ -1,5 +1,45 @@
++// Xclipse pipeline compilation improvements
++// AMD RDNA needs different shader compilation strategy
++
+ fn compile_pipeline_for_xclipse(device: &Device, pipeline_info: &GraphicsPipelineCreateInfo) -> Pipeline {
++    let variant = detect_xclipse_variant(device.physical_device());
++    
++    if variant != XclipseVariant::Unknown {
++        // Use AMD-specific optimization flags
++        let mut optimized_info = pipeline_info.clone();
++        
++        // AMD prefers scalar register allocation
++        optimized_info.set_flag(VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT, false);
++        
++        // Enable fast compilation for frequently-used pipelines
++        if is_common_pipeline(&pipeline_info) {
++            optimized_info.set_flag(VK_PIPELINE_CREATE_ALLOW_DERIVATIVES_BIT, true);
++        }
++        
++        // Xclipse 550 has limited compute resources - reduce complexity
++        if variant == XclipseVariant::Xclipse550 {
++            // Simplify fragment shaders for better performance
++            simplify_fragment_shader_for_xclipse_550(&mut optimized_info);
++        }
++        
++        return device.create_graphics_pipeline(&optimized_info);
++    }
++    
++    device.create_graphics_pipeline(pipeline_info)
++}
+
++fn simplify_fragment_shader_for_xclipse_550(info: &mut GraphicsPipelineCreateInfo) {
++    // Xclipse 550 has 2 WGP (4 SIMD units)
++    // Reduce shader complexity to improve frame times
++    
++    // Disable expensive shader features for UI shaders
++    if is_ui_shader(info) {
++        // UI shaders don't need advanced features
++        info.fragment_shader.disable_feature("sample_rate_shading");
++        info.fragment_shader.disable_feature("early_fragment_tests");
++    }
++}
++
++fn is_ui_shader(info: &GraphicsPipelineCreateInfo) -> bool {
++    // Detect UI shaders by their characteristics
++    // - No depth write
++    // - Simple blend
++    // - No tessellation or geometry shaders
++    
++    info.depth_stencil_state.as_ref().map_or(true, |ds| !ds.depth_write_enable) &&
++    info.tessellation_state.is_none() &&
++    info.input_assembly_state.topology == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST
++}
+
+diff --git a/runtime/memory_allocation.rs b/runtime/memory_allocation.rs
+--- a/runtime/memory_allocation.rs
++++ b/runtime/memory_allocation.rs
+@@ -1,5 +1,35 @@
++// Xclipse memory allocation optimizations
++// AMD GPUs have different memory requirements than Mali/Adreno
++
+ fn allocate_memory_for_xclipse(device: &Device, requirements: &MemoryRequirements, properties: MemoryPropertyFlags) -> DeviceMemory {
++    let variant = detect_xclipse_variant(device.physical_device());
++    
++    if variant != XclipseVariant::Unknown {
++        // AMD GPUs benefit from:
++        // 1. Device-local memory for all GPU resources
++        // 2. Host-visible memory for small frequently-updated buffers
++        // 3. Lazily-allocated memory for transient attachments
++        
++        // Prefer device-local for textures and render targets
++        if properties.contains(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) {
++            // Use dedicated allocation for large resources
++            if requirements.size > 4 * 1024 * 1024 {
++                return allocate_dedicated_memory(device, requirements, properties);
++            }
++        }
++        
++        // Use host-visible for small uniform buffers
++        if requirements.size < 64 * 1024 && 
++           properties.contains(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) {
++            return allocate_host_visible_memory(device, requirements, properties);
++        }
++    }
++    
++    allocate_memory(device, requirements, properties)
++}
+
++fn allocate_dedicated_memory(device: &Device, requirements: &MemoryRequirements, properties: MemoryPropertyFlags) -> DeviceMemory {
++    // AMD GPUs benefit from dedicated allocations for large resources
++    // This improves VRAM management on Xclipse
++    
++    let dedicated_info = VkMemoryAllocateInfo {
++        allocation_size: requirements.size,
++        memory_type_index: find_memory_type(device, requirements, properties),
++        dedicated_allocation: Some(VkMemoryDedicatedAllocateInfo {
++            image: Some(requirements.image),
++            buffer: None,
++        }),
++    };
++    
++    device.allocate_memory(&dedicated_info)
++}

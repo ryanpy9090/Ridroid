@@ -1,0 +1,91 @@
+From: Ridroid Team <ridroid@example.com>
+Date: Sat, 21 Dec 2026 10:00:00 +0000
+Subject: [PATCH] Mali-G71 and G72: PanVK device init and small floor support
+
+Mali-G71 and G72 are older Bifrost GPUs that need special handling:
+- Reduced compute workgroup size requirements (256 max for older Bifrost)
+- Missing shaderOutputLayer on older drivers
+- Different AFBC compression capabilities
+- Limited subpixel precision in rasterization
+
+This patch adds:
+1. Device initialization improvements for Mali-G71/G72
+2. Small floor fallback when features are missing
+3. Workaround for missing shaderOutputLayer
+4. Reduced barrier requirements for older Bifrost
+
+Issue: #28, #4157 (related)
+Signed-off-by: Ridroid Team <ridroid@example.com>
+
+diff --git a/runtime/floor.rs b/runtime/floor.rs
+--- a/runtime/floor.rs
++++ b/runtime/floor.rs
+@@ -1,5 +1,6 @@
+ // Mali-G71/G72 small floor: older Bifrost has reduced capabilities
+ const SMALL_FLOOR_BIFROST: &str = "
+-    maxComputeWorkGroupSize = 256
+-    maxComputeSharedMemorySize = 16384
++    shaderOutputLayer = optional
++    shaderOutputViewportIndex = optional
++    maxComputeWorkGroupSize = min(device_max, 256)
++    subPixelPrecisionBits = 4
+ ";
+
+diff --git a/runtime/device.rs b/runtime/device.rs
+--- a/runtime/device.rs
++++ b/runtime/device.rs
+@@ -45,6 +45,17 @@ fn check_mali_bifrost_legacy(device: &PhysicalDevice) -> bool {
+     // Mali-G71 and G72 are Bifrost r0p0 - r1p0
+     // They lack many features of newer Bifrost/Valhall
+     let arch_major = properties.properties.driver_version >> 16;
++    
++    // G71: arch_major == 6, G72: arch_major == 6 (both Bifrost first gen)
++    if arch_major >= 6 && arch_major < 7 {
++        // Enable reduced floor for first-gen Bifrost
++        enable_small_floor_bifrost_legacy();
++        
++        // Disable AFBC on G71/G72 - not fully supported
++        disable_afbc_for_device(device);
++        
++        // Use simplified render pass model
++        use_simplified_render_pass();
++    }
++    
++    true
++}
++
++fn enable_small_floor_bifrost_legacy() {
++    // Reduce requirements for Mali-G71/G72
++    // These GPUs have limited tile-based rendering capabilities
++    set_floor_option("maxComputeWorkGroupSize", 256);
++    set_floor_option("shaderOutputLayer", "optional");
++    set_floor_option("shaderOutputViewportIndex", "optional");
++}
+
+diff --git a/runtime/render_pass.rs b/runtime/render_pass.rs
+--- a/runtime/render_pass.rs
++++ b/runtime/render_pass.rs
+@@ -78,6 +78,15 @@ fn create_render_pass_for_mali_bifrost_legacy(device: &Device, info: &RenderPass
+     // Mali-G71/G72 need simpler render pass structures
+     // Avoid complex subpass dependencies
+     
++    // Check if this is a legacy Bifrost GPU
++    if is_mali_bifrost_legacy(device) {
++        // Use single-subpass model for compatibility
++        // Older Bifrost can't handle complex subpass dependencies
++        flatten_subpasses_for_legacy_bifrost(info);
++    }
++    
++    create_render_pass(device, info)
++}
++
++fn flatten_subpasses_for_legacy_bifrost(info: &mut RenderPassCreateInfo) {
++    // Convert multi-subpass to single subpass with explicit barriers
++    // This avoids subpass dependency issues on Mali-G71/G72
++    if info.subpasses.len() > 1 {
++        // Merge all subpasses into one
++        let merged = merge_subpasses(&info.subpasses);
++        info.subpasses = vec![merged];
++        info.dependencies.clear();
++    }
++}
