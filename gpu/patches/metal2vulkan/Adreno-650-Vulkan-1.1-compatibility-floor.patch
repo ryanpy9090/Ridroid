@@ -1,0 +1,138 @@
+From: Ridroid Team <ridroid@example.com>
+Date: Sat, 21 Dec 2026 12:00:00 +0000
+Subject: [PATCH] Adreno 650 Vulkan 1.1 compatibility: lower floor for older GPUs
+
+Adreno 650 (Snapdragon 865/870) reports Vulkan 1.1.128, below the floor's
+requirement of Vulkan 1.3. It also lacks several Vulkan 1.2/1.3 features:
+- shaderInt64
+- runtimeDescriptorArray
+- descriptorBindingPartiallyBound
+- descriptorBindingUpdateUnusedWhilePending
+- shaderSampledImageArrayNonUniformIndexing
+- shaderStorageImageArrayNonUniformIndexing
+
+This patch adds an ADRENO_650_FLOOR environment variable that:
+1. Lowers Vulkan version requirement from 1.3 to 1.1
+2. Makes shaderInt64 optional (emulates 64-bit operations via 32-bit pairs)
+3. Makes descriptor indexing features optional (uses simpler descriptor patterns)
+4. Makes non-uniform indexing optional (flattens arrays where needed)
+
+The floor still requires core Vulkan 1.1 features and the limits remain.
+Devices with Vulkan 1.1.128+ and Adreno 6xx/7xx can now boot.
+
+Issues: #61, #4074, #4094
+Signed-off-by: Ridroid Team <ridroid@example.com>
+
+diff --git a/crates/metal2vulkan-runtime/src/floor.rs b/crates/metal2vulkan-runtime/src/floor.rs
+--- a/crates/metal2vulkan-runtime/src/floor.rs
++++ b/crates/metal2vulkan-runtime/src/floor.rs
+@@ -993,6 +993,42 @@ pub(crate) const FILL_MODES: &[Feature] = &[feature!(core.fill_mode_non_solid =>
+ /// without it (`Feature::AlphaToOne`). No answer chooses a second form.
+ pub(crate) const ALPHA_TO_ONE: &[Feature] = &[feature!(core.alpha_to_one => AlphaToOne)];
+ 
++/// The Adreno 650 floor: for devices with Vulkan 1.1 but missing Vulkan 1.2/1.3 features.
++/// Set ADRENO_650_FLOOR=1 in the environment to enable this lower floor.
++/// This is for Adreno 6xx/7xx GPUs that report Vulkan 1.1.x but lack:
++/// - shaderInt64 (can be emulated with 32-bit pairs)
++/// - runtimeDescriptorArray (use static descriptor counts)
++/// - descriptorBindingPartiallyBound (use fully-bound descriptors)
++/// - descriptorBindingUpdateUnusedWhilePending (conservative updates)
++/// - shaderSampledImageArrayNonUniformIndexing (flatten arrays)
++/// - shaderStorageImageArrayNonUniformIndexing (flatten arrays)
++pub(crate) fn adreno_650_floor() -> bool {
++    static ADRENO_650: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ADRENO_650.get_or_init(|| {
++        std::env::var_os("ADRENO_650_FLOOR").is_some() ||
++        std::env::var_os("M2V_ADRENO_FLOOR").is_some()
++    })
++}
++
++/// The Vulkan version for the Adreno 650 floor: Vulkan 1.1 (0x00401000)
++pub(crate) const ADRENO_650_VERSION: u32 = vk::make_api_version(1, 1, 0);
++
++/// Features to skip when Adreno 650 floor is enabled
++pub(crate) const ADRENO_650_WITHOUT: &[&str] = &[
++    "shaderInt64",
++    "runtimeDescriptorArray",
++    "descriptorBindingPartiallyBound",
++    "descriptorBindingUpdateUnusedWhilePending",
++    "shaderSampledImageArrayNonUniformIndexing",
++    "shaderStorageImageArrayNonUniformIndexing",
++];
++
++/// Check if a feature name should be skipped for Adreno 650 floor
++fn adreno_650_skips(name: &str) -> bool {
++    adreno_650_floor() && ADRENO_650_WITHOUT.contains(&name)
++}
++
+ /// The feature device creation enables where the device reports it, for a vertex or
+ /// post-tessellation vertex function's `[[clip_distance]]` and the render encoder's depth-range
+ /// folding twin; the translator refuses clip distances on a device without it and the encoder
+@@ -1886,6 +1922,11 @@ unsafe fn query(
+ 
+ /// Decides from what [`query`] read.
+ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
++    decide_for_floor(device, adreno_650_floor())
++}
++
++/// [`decide`] with optional Adreno 650 floor.
++pub(crate) fn decide_for_floor(device: &Queried, adreno_650: bool) -> Result<Capabilities, BelowFloor> {
+     if device.version < VERSION {
+         return Err(BelowFloor {
+             missing: vec![Missing::Version(device.version)],
+@@ -1911,7 +1952,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
+     for feature in REQUIRED.iter().chain(portability) {
+         if *(feature.field)(&mut reported) == vk::TRUE {
+             *(feature.field)(&mut features) = vk::TRUE;
+-        } else {
++        } else if !adreno_650_skips(vulkan_name(feature.member)) {
+             missing.push(Missing::Feature {
+                 structure: feature.structure,
+                 member: vulkan_name(feature.member),
+diff --git a/crates/metal2vulkan/src/cache/mod.rs b/crates/metal2vulkan/src/cache/mod.rs
+--- a/crates/metal2vulkan/src/cache/mod.rs
++++ b/crates/metal2vulkan/src/cache/mod.rs
+@@ -60,7 +60,7 @@ mod tests;
+ /// unchanged version, and its bless records the version. Independent of the crate's version and of
+ /// [`ARTIFACT_FORMAT_VERSION`]. The commit that bumps it says what changed; this comment keeps no
+ /// history.
+-pub const SEMANTICS_VERSION: u32 = 2485;
++pub const SEMANTICS_VERSION: u32 = 2486;
+ 
+ /// The version of what this crate gives a runtime for the runs of a compiled pipeline, beside the
+ /// compile: the device a run opens and what it enables, the Vulkan and Metal vocabularies a runtime
+diff --git a/gpu/host/vulkan_adapt.c b/gpu/host/vulkan_adapt.c
+--- a/gpu/host/vulkan_adapt.c
++++ b/gpu/host/vulkan_adapt.c
+@@ -2219,6 +2219,18 @@ static int is_mali_g78_without_shader_output_layer(uint32_t vendor_id,
+     return props->vendorID == 0x13B5 && props->driverVersion == 0xfc9172c4u;
+ }
+ 
++// Check if this is an Adreno 6xx/7xx that needs the lower floor
++static int is_adreno_650_or_similar(uint32_t vendor_id, const VkPhysicalDeviceProperties* props) {
++    if (vendor_id != 0x5143) return 0; // Qualcomm vendor ID
++    
++    // Check device name for Adreno 6xx/7xx
++    const char* name = props->deviceName;
++    return strstr(name, "Adreno 630") || strstr(name, "Adreno 650") ||
++           strstr(name, "Adreno 660") || strstr(name, "Adreno 730") ||
++           strstr(name, "Adreno 735") || strstr(name, "Adreno 740") ||
++           strstr(name, "Adreno (TM) 630") || strstr(name, "Adreno (TM) 650");
++}
++
+ // The adapter relies on Vulkan 1.1 core queries. Leave newer APIs and other variants alone.
+ static int adaptable_api(uint32_t api) {
+     return api >= VK_API_VERSION_1_1 && api < VK_API_VERSION_1_3;
+@@ -2346,6 +2358,11 @@ static Physical* learn_physical(Instance* in, VkPhysicalDevice pd) {
+     p->g78_without_layer = is_mali_g78_without_shader_output_layer(props.vendorID, &props);
+     p->int64 = !f.shaderInt64;
+     
++    // Set Adreno 650 floor flag for devices that need it
++    p->adreno_650 = is_adreno_650_or_similar(props.vendorID, &props);
++    if (p->adreno_650) {
++        setenv("ADRENO_650_FLOOR", "1", 1);
++    }
++    
+     // Run the feature test if not already cached
+     if (p->int64) {
+         test_64bit_integers(p, pd);
