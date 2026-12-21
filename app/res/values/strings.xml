@@ -425,4 +425,17 @@
     <string name="settings_priv_status_shizuku_root">Active (Shizuku Root)</string>
     <string name="settings_priv_status_shizuku_adb">Active (Shizuku ADB)</string>
     <string name="settings_priv_status_waiting">%1$s · Tap to connect or change mode</string>
+    
+    <!-- Ridroid Modes -->
+    <string name="settings_modes">Performance Mode</string>
+    <string name="mode_battery_saving">Battery Saving</string>
+    <string name="mode_normal">Normal</string>
+    <string name="mode_performance">Performance</string>
+    <string name="mode_battery_saving_desc">Lower RAM (256MB), 30fps cap, reduced CPU frequency</string>
+    <string name="mode_normal_desc">Default settings (512MB RAM, auto refresh rate)</string>
+    <string name="mode_performance_desc">Higher RAM (1GB), suppress thermal throttling, 60fps minimum</string>
+    <string name="low_end_device">Low-end device mode</string>
+    <string name="low_end_device_desc">720p resolution, 40fps cap for devices with limited resources</string>
+    <string name="settings_strip_apps">Strip non-essential apps</string>
+    <string name="settings_strip_apps_desc">Remove stocks, weather, tips and other apps to save ~50MB</string>
 </resources>

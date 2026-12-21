@@ -137,6 +137,7 @@ func install(args []string) error {
 	socket := fl.String("local-ipsw-socket", "", "private Unix socket for IPSW descriptor")
 	keep := fl.Bool("keep", false, "keep the images afterwards")
 	device := fl.String("device", phoneDevice, "the device the firmware is for")
+	stripAppsFlag := fl.Bool("strip-apps", false, "strip non-essential system apps to save space")
 	fl.Parse(args)
 	if *firmware == "" || *root == "" || *ikernel == "" {
 		usage()
@@ -315,6 +316,15 @@ func install(args []string) error {
 	} else {
 		if err := prepareData(*root, *ikernel, false, "no"); err != nil {
 			return fmt.Errorf("data volume: %w", err)
+		}
+	}
+
+	// Strip non-essential apps if requested (Ridroid feature)
+	if *stripAppsFlag {
+		step("strip-apps")
+		if err := stripApps(*root); err != nil {
+			fmt.Fprintf(os.Stderr, "strip-apps: %v\n", err)
+			// Non-fatal: continue even if stripping fails
 		}
 	}
 
