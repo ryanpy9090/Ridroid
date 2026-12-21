@@ -33,7 +33,7 @@ final class FirmwareInstall {
      * like): the System volume and the cryptex are what take the time. The two sizes are
      * the firmware's (Device.installWeights).
      */
-    private static final String[] STEPS = {"system", "cryptex", "cache", "registry", "data"};
+    private static final String[] STEPS = {"system", "cryptex", "cache", "registry", "data", "strip-apps"};
     /** The weights of the install under way, or of the last: the Device's (a watch has no cryptex step). */
     private static volatile long[] weights = Device.PHONE.installWeights;
 
@@ -121,6 +121,12 @@ final class FirmwareInstall {
                     "-device", device.model)
                     .directory(home)
                     .redirectError(new File(home, "fwprep.log"));
+            // Add -strip-apps flag if enabled in settings (Ridroid feature)
+            boolean stripApps = context.getSharedPreferences("panel", Context.MODE_PRIVATE)
+                    .getBoolean("strip_apps", true);
+            if (stripApps) {
+                b.command().add("-strip-apps");
+            }
             if (fd != null) {
                 try { Os.lseek(fd.getFileDescriptor(), 0, OsConstants.SEEK_SET); }
                 catch (android.system.ErrnoException e) { throw new IOException("Select a local, seekable IPSW file", e); }

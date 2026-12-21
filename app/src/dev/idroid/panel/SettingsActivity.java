@@ -47,7 +47,7 @@ import java.util.List;
  * own (AndroidManifest.xml), so that opening it leaves iOS's where it is.
  */
 public final class SettingsActivity extends Activity {
-    private enum Page { MAIN, DEVICE, DISPLAY, CONTROLS, APPS, HARDWARE, LANGUAGE, SUPPORT, ABOUT, LICENSES, TEXT, MAC_DESKTOP }
+    private enum Page { MAIN, DEVICE, DISPLAY, CONTROLS, APPS, HARDWARE, LANGUAGE, SUPPORT, ABOUT, LICENSES, TEXT, MAC_DESKTOP, RIDROID }
 
     private Ui ui;
     private int WHITE, GREY, GREEN, RED;  // the palette (Ui), under the names the code reads
@@ -397,17 +397,18 @@ public final class SettingsActivity extends Activity {
         padZoomShown = null;
         switch (page) {
             case MAIN: main(); break;
-            case DEVICE: device(); break;
-            case DISPLAY: display(); break;
-            case CONTROLS: controls(); break;
-            case APPS: apps(); break;
-            case HARDWARE: hardware(); break;
-            case LANGUAGE: language(); break;
-            case SUPPORT: support(); break;
-            case ABOUT: about(); break;
-            case LICENSES: licenses(); break;
-            case TEXT: text(); break;
-            case MAC_DESKTOP: macDesktop(); break;
+                        case DEVICE: device(); break;
+                        case DISPLAY: display(); break;
+                        case CONTROLS: controls(); break;
+                        case APPS: apps(); break;
+                        case HARDWARE: hardware(); break;
+                        case LANGUAGE: language(); break;
+                        case SUPPORT: support(); break;
+                        case ABOUT: about(); break;
+                        case LICENSES: licenses(); break;
+                        case TEXT: text(); break;
+                        case MAC_DESKTOP: macDesktop(); break;
+                        case RIDROID: ridroid(); break;
         }
         if (animateNextRender) {
             animateNextRender = false;
@@ -520,6 +521,12 @@ public final class SettingsActivity extends Activity {
         ui.leadingRow(g, R.drawable.ic_ui_home_update, orange,
                 getString(R.string.settings_cat_about), getString(R.string.settings_version, version()), null,
                 v -> go(Page.ABOUT));
+        
+        // Ridroid settings entry
+        ui.leadingRow(g, R.drawable.ic_ui_home_device, purple,
+                "Ridroid", "Performance modes & optimizations", null,
+                v -> go(Page.RIDROID));
+        
         if (!deleting && Kernel.trash(this).exists())
             finishDeleting(null);  // what a deletion the app was ended in left
         g = group(null);
@@ -1711,6 +1718,52 @@ public final class SettingsActivity extends Activity {
         if (current.ios())
             row(g, getString(R.string.settings_language_guest), AppLanguage.guestSummary(this), v -> chooseGuestLanguage());
         ui.footer(g, getString(current.ios() ? R.string.settings_language_guest_note : R.string.settings_language_note));
+    }
+
+    private void ridroid() {
+        title.setText("Ridroid");
+        Device current = Device.current(this);
+        LinearLayout g = group(null);
+        
+        // Performance Mode
+        int currentMode = ModesPolicy.getCurrentMode(this);
+        String[] modeLabels = {
+                getString(R.string.mode_battery_saving),
+                getString(R.string.mode_normal),
+                getString(R.string.mode_performance)
+        };
+        int selectedMode = currentMode;
+        row(g, getString(R.string.settings_modes), modeLabels[selectedMode], v -> {
+            ui.choose(getString(R.string.settings_modes), modeLabels, selectedMode, which -> {
+                ModesPolicy.setMode(this, which);
+                render();
+            });
+        });
+        
+        // Low-end device toggle
+        boolean lowEndEnabled = ModesPolicy.isLowEndDeviceEnabled(this);
+        ui.switchRow(g, getString(R.string.low_end_device), getString(R.string.low_end_device_desc),
+                lowEndEnabled, (button, checked) -> {
+                    ModesPolicy.setLowEndDeviceEnabled(this, checked);
+                });
+        
+        // Strip apps toggle
+        android.content.SharedPreferences prefs = getSharedPreferences("panel", MODE_PRIVATE);
+        boolean stripAppsEnabled = prefs.getBoolean("strip_apps", true);
+        ui.switchRow(g, getString(R.string.settings_strip_apps), getString(R.string.settings_strip_apps_desc),
+                stripAppsEnabled, (button, checked) -> {
+                    prefs.edit().putBoolean("strip_apps", checked).apply();
+                });
+        
+        // RAM allocation info
+        g = group("Memory Allocation");
+        long ramAllocation = ModesPolicy.getRamAllocation(this);
+        String ramInfo = String.format("%.0f MB", ramAllocation / (1024.0 * 1024.0));
+        ui.row(g, "RAM Allocation", ramInfo, 0, null);
+        
+        // Frame rate info
+        int frameRate = ModesPolicy.getTargetFrameRate(this);
+        ui.row(g, "Target Frame Rate", frameRate + " fps", 0, null);
     }
 
     private void support() {

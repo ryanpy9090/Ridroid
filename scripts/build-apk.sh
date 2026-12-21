@@ -19,7 +19,7 @@ fi
 BT="$SDK/build-tools/$BT_VERSION"
 # The Windows SDK ships Java wrappers as .bat and native tools as .exe.
 tool() {
-  for cand in "$BT/$1" "$BT/$1.bat" "$BT/$1.exe"; do
+  for cand in "$BT/$1.exe" "$BT/$1.bat" "$BT/$1"; do
     if [ -f "$cand" ]; then printf '%s\n' "$cand"; return 0; fi
   done
   echo "build-apk.sh: missing $1 in $BT; install or repair Android SDK Build-Tools" >&2
@@ -51,12 +51,21 @@ rm -rf "$O" && mkdir -p "$O/classes" "$O/hidden-classes" "$O/dex" "$O/gen"
 if [ -d app/hidden-api ]; then
   javac --release 8 -Xlint:-options -cp "$JAR" -d "$O/hidden-classes" $(find app/hidden-api -name '*.java')
 fi
-JAVAC_CP="$JAR:$O/hidden-classes"
+# On Windows, use semicolon as classpath separator
+if [ "$OSTYPE" = "msys" ] || [ "$OSTYPE" = "win32" ] || [[ "$OSTYPE" == cygwin* ]]; then
+  JAVAC_CP="$JAR;$O/hidden-classes"
+else
+  JAVAC_CP="$JAR:$O/hidden-classes"
+fi
 # A runtime jar's name may hold a space: the glob is a list of paths, while `for rj in $RUNTIME_JARS`
 # would split such a name in two.
 for rj in app/libs/runtime/*.jar; do
   [ -f "$rj" ] || continue
-  JAVAC_CP="$JAVAC_CP:$rj"
+  if [ "$OSTYPE" = "msys" ] || [ "$OSTYPE" = "win32" ] || [[ "$OSTYPE" == cygwin* ]]; then
+    JAVAC_CP="$JAVAC_CP;$rj"
+  else
+    JAVAC_CP="$JAVAC_CP:$rj"
+  fi
 done
 javac --release 8 -Xlint:-options -cp "$JAVAC_CP" -d "$O/classes" $(find app/src "$O/gen" -name '*.java')
 # d8 reads a file of its own arguments, which keeps the command line short: where the SDK's

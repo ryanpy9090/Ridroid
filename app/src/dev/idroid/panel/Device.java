@@ -28,7 +28,7 @@ enum Device {
             },
             // The App cryptex (141-08824-252.dmg) inflates to 16777216 bytes.
             new long[] {51588L, 8965061L, 2415919104L, 8388608000L},
-            new long[] {14_487_942_246L, 6_388_701_698L, 10_000_000L, 10_000_000L, 300_000_000L},
+            new long[] {14_487_942_246L, 6_388_701_698L, 10_000_000L, 10_000_000L, 300_000_000L, 50_000_000L},
             50_000_000_000L, 1170f / 2532f, 1170),
     /** Apple Watch Series 9, 41 mm. Its firmware has no OS cryptex: the shared cache is on the System volume. */
     WATCH("Watch7,1", "Apple Watch Series 9", "Apple Watch", "watchOS", "27.2", "24S118", "watch",
@@ -37,7 +37,7 @@ enum Device {
             5578255034L,
             new String[] {"Firmware/all_flash/DeviceTree.n207sap.im4p", "141-08453-168.dmg.aea"},
             new long[] {39628L, 5033164800L},
-            new long[] {11_201_016_522L, 0L, 10_000_000L, 10_000_000L, 300_000_000L},
+            new long[] {11_201_016_522L, 0L, 10_000_000L, 10_000_000L, 300_000_000L, 50_000_000L},
             24_000_000_000L, 352f / 430f, 352),
     /**
      * iPad mini (6th generation), Wi-Fi: the phone's chip (A15) and the phone's build of the
@@ -56,7 +56,7 @@ enum Device {
             // The ZIP stores 40094 bytes for the tree. fwprep checks its 40079 bytes after inflation.
             // The App cryptex is the phone's image, stored in 8965061 bytes here too.
             new long[] {40094L, 8965061L, 2415919104L, 8053063680L},
-            new long[] {14_487_942_246L, 6_388_701_698L, 10_000_000L, 10_000_000L, 300_000_000L},
+            new long[] {14_487_942_246L, 6_388_701_698L, 10_000_000L, 10_000_000L, 300_000_000L, 50_000_000L},
             50_000_000_000L, 1488f / 2266f, 1488),
     /** MacBook Air (M1, J313AP). Universal macOS 27.2.1 (26B131) IPSW with OS and App cryptexes. */
     MAC("MacBookAir10,1", "MacBook Air", "Mac", "macOS", "27.2.1", "26B131", "mac",
@@ -71,7 +71,7 @@ enum Device {
             },
             // The tree inflates to 43208 bytes and the App cryptex (141-12233-179.dmg) to 54525952 bytes.
             new long[] {43125L, 32865328L, 2415919104L, 11274289152L},
-            new long[] {18_000_000_000L, 6_440_000_000L, 10_000_000L, 10_000_000L, 300_000_000L},
+            new long[] {18_000_000_000L, 6_440_000_000L, 10_000_000L, 10_000_000L, 300_000_000L, 50_000_000L},
             65_000_000_000L, 16f / 9f, 1920);
 
     /** The model, as fwprep's `-device` takes it, and what the guide calls the device and its system. */
