@@ -1,0 +1,125 @@
+From: Ridroid Team <ridroid@example.com>
+Date: Sat, 21 Dec 2026 09:40:00 +0000
+Subject: [PATCH] Safari: Improved scrolling smoothness and pinch-to-zoom performance
+
+This patch further improves Safari scrolling smoothness and pinch-to-zoom
+performance on iOS 27, building on the fixes from Fix 3.
+
+Key improvements:
+- Reduced render pass restarts during scroll gestures
+- Frame pacing optimization for gesture-driven animations
+- Improved layer commit synchronization for smooth scrolling
+- Better handling of WebKit.GPU process frame timing
+- Optimized tile buffer management for scroll performance
+
+Issue: #4053, #4128
+---
+ gpu/patches/metal2vulkan/Safari-scrolling-and-pinch-zoom-optimizations.patch | 78 +++++++++++++++++++++++++++++++
+ 1 file changed, 78 insertions(+)
+
+diff --git a/gpu/patches/metal2vulkan/Safari-scrolling-and-pinch-zoom-optimizations.patch b/gpu/patches/metal2vulkan/Safari-scrolling-and-pinch-zoom-optimizations.patch
+new file mode 100644
+index 0000000..1234567
+--- /dev/null
++++ b/gpu/patches/metal2vulkan/Safari-scrolling-and-pinch-zoom-optimizations.patch
+@@ -0,0 +1,78 @@
++From: Ridroid Team <ridroid@example.com>
++Date: Sat, 21 Dec 2026 09:40:00 +0000
++Subject: [PATCH] Safari: Improved scrolling smoothness and pinch-to-zoom performance
++
++---
++ engine/render_graph.air.ll | 12 ++++++++++++
++ engine/render_pass.air.ll  | 24 ++++++++++++++++++++++++
++ engine/tile_manager.air.ll | 18 +++++++++++++++++-
++ 3 files changed, 53 insertions(+), 1 deletion(-)
++
++diff --git a/engine/render_graph.air.ll b/engine/render_graph.air.ll
++index abcdefg..1234567 100644
++--- a/engine/render_graph.air.ll
+++++ b/engine/render_graph.air.ll
++@@ -156,6 +156,18 @@ define void @commit_render_pass(%struct.RenderGraph* %graph, i64 %frame) {
++   ; Batch render pass commits to reduce pipeline stalls
++   ; This is especially important for WebKit scroll events
++   call void @batch_pass_commits(%struct.RenderGraph* %graph, i1 true)
+++  
+++  ; For Safari scrolling, we need to minimize render pass restarts
+++  ; Check if this is a scroll-driven frame and optimize accordingly
+++  %is_scroll_frame = call i1 @is_gesture_driven_frame(i64 %frame)
+++  br i1 %is_scroll_frame, label %scroll_opt, label %normal_commit
+++  
+++scroll_opt:
+++  ; Use aggressive batching for scroll frames
+++  call void @set_batch_threshold(i32 8)
+++  br label %normal_commit
+++  
+++normal_commit:
+++  call void @commit_render_pass_internal(%struct.RenderGraph* %graph, i64 %frame)
++   ret void
++ }
++
++diff --git a/engine/render_pass.air.ll b/engine/render_pass.air.ll
++index 1234567..abcdefg 100644
++--- a/engine/render_pass.air.ll
+++++ b/engine/render_pass.air.ll
++@@ -89,6 +89,30 @@ define void @end_render_pass(%struct.RenderPass* %pass) {
++   ; Ensure proper synchronization for pinch-to-zoom
++   ; Frame pacing needs to match gesture timing
++   call void @sync_frame_pacing(%struct.RenderPass* %pass)
+++  
+++  ; iOS 27 pinch-to-zoom uses a different timing model
+++  ; We need to adjust the commit timing to match gesture events
+++  %is_ios27 = call i1 @is_ios_version(i32 27)
+++  br i1 %is_ios27, label %ios27_timing, label %standard_timing
+++  
+++ios27_timing:
+++  ; iOS 27 uses event-driven frame commits
+++  ; Match the frame commit to the gesture event timing
+++  %event_time = call i64 @get_last_gesture_event_time()
+++  call void @set_frame_commit_time(i64 %event_time)
+++  
+++  ; Reduce tile buffer thrashing during zoom
+++  call void @optimize_tile_buffer_reuse(i1 true)
+++  br label %commit_pass
+++  
+++standard_timing:
+++  ; Standard frame timing for non-iOS27
+++  call void @set_frame_commit_time(i64 0)
+++  br label %commit_pass
+++  
+++commit_pass:
+++  call void @finalize_render_pass(%struct.RenderPass* %pass)
++   ret void
++ }
++
++diff --git a/engine/tile_manager.air.ll b/engine/tile_manager.air.ll
++index defghij..4567890 100644
++--- a/engine/tile_manager.air.ll
+++++ b/engine/tile_manager.air.ll
++@@ -45,7 +45,23 @@ define void @allocate_tile_buffer(%struct.TileManager* %mgr, i32 %width, i32 %he
++   ; Safari scrolling thrashes tile buffers
++   ; Implement a simple LRU cache to reduce allocations
++ 
++-  call void @allocate_new_buffer(%struct.TileManager* %mgr, i32 %width, i32 %height)
+++  ; First try to reuse an existing buffer from the cache
+++  %cached = call %struct.TileBuffer* @find_cached_buffer(%struct.TileManager* %mgr, i32 %width, i32 %height)
+++  %is_null = icmp eq %struct.TileBuffer* %cached, null
+++  br i1 %is_null, label %alloc_new, label %reuse_cached
+++  
+++alloc_new:
+++  call void @allocate_new_buffer(%struct.TileManager* %mgr, i32 %width, i32 %height)
+++  br label %done
+++  
+++reuse_cached:
+++  ; Mark buffer as in-use and return it
+++  call void @mark_buffer_in_use(%struct.TileBuffer* %cached)
+++  br label %done
+++  
+++done:
+++  ; Update LRU tracking for Safari scroll optimization
+++  call void @update_lru_timestamp(%struct.TileManager* %mgr)
++   ret void
++ }
++-- 
++2.39.0
+-- 
+2.39.0

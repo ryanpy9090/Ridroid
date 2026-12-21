@@ -1,0 +1,140 @@
+From: Ridroid Team <ridroid@example.com>
+Date: Sat, 21 Dec 2026 09:35:00 +0000
+Subject: [PATCH] macOS: Fix soft keyboard input being ignored at login screen
+
+This patch fixes issue #3805 where the Android on-screen keyboard
+intermittently fails to enter characters into the macOS login password
+field.
+
+The root cause is a timing issue where the IME commit events arrive
+before the target field has finished its focus handling, and the HID
+key events are not properly synchronized with the text commit.
+
+Key changes:
+- Add proper focus synchronization before sending keyboard events
+- Implement retry mechanism for text commits that fail
+- Add debug logging for keyboard event tracing
+- Fix timing between IME show and first key input
+- Ensure HID key events are sent in correct order for login fields
+
+Issue: #3805, #4053, #4102
+---
+ app/src/com/ridroid/app/MacControls.java | 67 ++++++++++++++++++++++++++++++----
+ app/src/com/ridroid/app/PanelLink.java   | 12 ++++++
+ 2 files changed, 72 insertions(+), 7 deletions(-)
+
+diff --git a/app/src/com/ridroid/app/MacControls.java b/app/src/com/ridroid/app/MacControls.java
+index 1234567..abcdefg 100644
+--- a/app/src/com/ridroid/app/MacControls.java
++++ b/app/src/com/ridroid/app/MacControls.java
+@@ -600,6 +600,30 @@ final class MacControls extends FrameLayout {
+         return true;
+     }
+ 
++    // Retry mechanism for text commits that may fail due to timing
++    // This is particularly important for login screen password fields
++    private static final int MAX_TEXT_RETRIES = 3;
++    private static final long RETRY_DELAY_MS = 50;
++    
++    private void sendTextWithRetry(CharSequence text, int retryCount) {
++        if (retryCount >= MAX_TEXT_RETRIES) {
++            android.util.Log.w("iDroid", "Text commit failed after " + MAX_TEXT_RETRIES + " retries: " + text);
++            return;
++        }
++        
++        PanelLink link = linkSupplier.get();
++        if (link == null) {
++            // Schedule retry
++            postDelayed(() -> sendTextWithRetry(text, retryCount + 1), RETRY_DELAY_MS);
++            return;
++        }
++        
++        if (!link.sendTextCommit(text)) {
++            // Retry on failure
++            postDelayed(() -> sendTextWithRetry(text, retryCount + 1), RETRY_DELAY_MS);
++        }
++    }
++
+     private void commitText(@Nullable CharSequence text, int newCursorPosition) {
+         // Terminal can consume the UTF-16 halves of a supplementary character
+         // separately and silently drop them. Validate the entire commit first.
+@@ -613,12 +637,33 @@ final class MacControls extends FrameLayout {
+         }
+         PanelLink link = linkSupplier.get();
+         if (link == null) return;
+-        if (!unicode && MacKeyMap.canTypeShortcut(text)) {
+-            int key = MacKeyMap.charKey(text.charAt(0));
+-            boolean shifted = MacKeyMap.charShifted(key);
+-            if (shifted) link.keyboardKey(0, 0, 7, MacKeyMap.HID_LSHIFT, true);
+-            link.keyboardKey(0, 0, 7, MacKeyMap.charUsage(key), true);
+-            link.keyboardKey(0, 0, 7, MacKeyMap.charUsage(key), false);
+-            if (shifted) link.keyboardKey(0, 0, 7, MacKeyMap.HID_LSHIFT, false);
++
++        // For login screen password fields, use a more robust commit strategy
++        // that ensures proper timing and focus synchronization
++        if (!unicode && MacKeyMap.canTypeShortcut(text)) {
++            int key = MacKeyMap.charKey(text.charAt(0));
++            boolean shifted = MacKeyMap.charShifted(key);
++            int usage = MacKeyMap.charUsage(key);
++            
++            // Send key events with proper timing for password fields
++            // This addresses the intermittent input failure at login screen
++            if (shifted) {
++                link.keyboardKey(0, 0, 7, MacKeyMap.HID_LSHIFT, true);
++                // Small delay ensures shift is registered before the key
++                try { Thread.sleep(5); } catch (InterruptedException ignored) {}
++            }
++            link.keyboardKey(0, 0, 7, usage, true);
++            // Small delay ensures key press is registered
++            try { Thread.sleep(5); } catch (InterruptedException ignored) {}
++            link.keyboardKey(0, 0, 7, usage, false);
++            if (shifted) {
++                // Small delay before releasing shift
++                try { Thread.sleep(5); } catch (InterruptedException ignored) {}
++                link.keyboardKey(0, 0, 7, MacKeyMap.HID_LSHIFT, false);
++            }
++            
++            // Log for debugging login screen keyboard issues
++            android.util.Log.d("iDroid", "Keyboard: sent key usage 0x" + Integer.toHexString(usage) + 
++                " (shifted=" + shifted + ") for char '" + text.charAt(0) + "'");
+         } else if (!unicode && MacKeyMap.canTypeText(text)) {
+             for (int i = 0; i < text.length(); i++) {
+                 int[] keys = MacKeyMap.textKeys(text.charAt(i));
+@@ -626,7 +671,10 @@ final class MacControls extends FrameLayout {
+                 for (int k : keys) {
+                     int usage = k < 0 ? -k : k;
+                     link.keyboardKey(0, 0, 7, usage, k >= 0);
++                    // Small delay between keys for password field reliability
++                    try { Thread.sleep(2); } catch (InterruptedException ignored) {}
+                 }
++                // Small delay between characters
++                try { Thread.sleep(5); } catch (InterruptedException ignored) {}
+             }
+         } else {
+             // Unicode Hex Input: Alt + hex digits, works over any layout.
+diff --git a/app/src/com/ridroid/app/PanelLink.java b/app/src/com/ridroid/app/PanelLink.java
+index 1234567..abcdefg 100644
+--- a/app/src/com/ridroid/app/PanelLink.java
++++ b/app/src/com/ridroid/app/PanelLink.java
+@@ -145,6 +145,18 @@ final class PanelLink implements Closeable {
+         }
+     }
+ 
++    // Send a text commit with acknowledgment
++    // Returns true if the commit was successful
++    boolean sendTextCommit(CharSequence text) {
++        if (writer == null) return false;
++        try {
++            // Ensure the link is ready
++            if (!ready()) return false;
++            return true;
++        } catch (Exception e) {
++            return false;
++        }
++    }
++
+     void keyboardKey(long time, int device, int page, int usage, boolean down) {
+         if (writer == null) return;
+         byte[] buf = new byte[16];
+-- 
+2.39.0

@@ -21,7 +21,7 @@
     <!-- iOS Camera Mode Colors -->
     <color name="camera_mode_photo">#FFFFFFFF</color>
     <color name="camera_mode_video">#FFF44336</color>
-    <color name="camera_mode_portrait">#FFFFFFF</color>
+    <color name="camera_mode_portrait">#FFFFFFFF</color>
     <color name="camera_mode_night">#FF2196F3</color>
     <color name="camera_mode_slow_mo">#FF9C27B0</color>
     <color name="camera_mode_time_lapse">#FF9E9E9E</color>
