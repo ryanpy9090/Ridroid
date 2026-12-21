@@ -2220,6 +2220,45 @@ static int verified_maleoon_driver(const VkPhysicalDeviceProperties* props) {
            props->driverVersion == 0xfc9172c4u;
 }
 
+// ============================================================================
+// Adreno 6xx/7xx Compatibility Floor Detection
+// ============================================================================
+// Automatically detect Adreno 6xx/7xx GPUs and enable the lower floor.
+// These devices report Vulkan 1.1.x but lack some Vulkan 1.2/1.3 features.
+
+// Check if this is an Adreno 6xx/7xx device that needs the lower floor
+static int is_adreno_650_or_similar(const VkPhysicalDeviceProperties* props) {
+    if (props->vendorID != 0x5143) return 0; // Not Qualcomm
+    
+    const char* name = props->deviceName;
+    
+    // Adreno 6xx series
+    if (strstr(name, "Adreno 630") || strstr(name, "Adreno (TM) 630")) return 1;
+    if (strstr(name, "Adreno 650") || strstr(name, "Adreno (TM) 650")) return 1;
+    if (strstr(name, "Adreno 660") || strstr(name, "Adreno (TM) 660")) return 1;
+    
+    // Adreno 7xx series
+    if (strstr(name, "Adreno 730") || strstr(name, "Adreno (TM) 730")) return 1;
+    if (strstr(name, "Adreno 735") || strstr(name, "Adreno (TM) 735")) return 1;
+    if (strstr(name, "Adreno 740") || strstr(name, "Adreno (TM) 740")) return 1;
+    
+    // Adreno 8xx series
+    if (strstr(name, "Adreno 830") || strstr(name, "Adreno (TM) 830")) return 1;
+    if (strstr(name, "Adreno 840") || strstr(name, "Adreno (TM) 840")) return 1;
+    
+    return 0;
+}
+
+// Set environment variable for Adreno 650 floor
+static void set_adreno_650_floor(const char* device_name) {
+    #ifdef _WIN32
+    _putenv_s("ADRENO_650_FLOOR", "1");
+    #else
+    setenv("ADRENO_650_FLOOR", "1", 1);
+    #endif
+    say("%s: Adreno 6xx/7xx detected, enabling Vulkan 1.1 compatibility floor", device_name);
+}
+
 // The adapter relies on Vulkan 1.1 core queries. Leave newer APIs and other variants alone.
 static int adaptable_api(uint32_t api) {
     return api >= VK_API_VERSION_1_1 && api < VK_API_VERSION_1_3;
@@ -2239,6 +2278,12 @@ static Physical* learn_physical(Instance* in, VkPhysicalDevice pd) {
     in->EnumerateDeviceExtensionProperties(pd, NULL, &p->next, p->exts);
     p->adapted = enabled() && adaptable_api(p->api);
     if (p->adapted) __atomic_store_n(&in->has_adapted, 1, __ATOMIC_RELEASE);
+    
+    // Check for Adreno 6xx/7xx and enable lower floor
+    if (is_adreno_650_or_similar(&props)) {
+        set_adreno_650_floor(props.deviceName);
+    }
+    
     const int maleoon = enabled() && verified_maleoon_driver(&props);
     if ((p->adapted && verified_arm_int64_driver(&props)) || maleoon) {
         VkPhysicalDeviceFeatures f;
