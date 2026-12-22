@@ -104,3 +104,4 @@ DeX-cursor-orientation-fix.patch
 Enterprise-app-trust-persistence-fix.patch
 System-soft-reboot-stability-fix.patch
 Dimensity-8400-Mali-G720-and-Mali-G57-improvements.patch
+Adreno-650-Vulkan-1.1-floor-fix.patch
