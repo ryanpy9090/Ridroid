@@ -104,7 +104,6 @@ DeX-cursor-orientation-fix.patch
 Enterprise-app-trust-persistence-fix.patch
 System-soft-reboot-stability-fix.patch
 Dimensity-8400-Mali-G720-and-Mali-G57-improvements.patch
-Adreno-650-Vulkan-1.1-floor-fix.patch
 Runtime-keep-XR10-surface-alpha-in-views-and-feedbac.patch
 Refresh-shader-API-and-runtime-records-for-the-rebas.patch
 Own-kernels-work-the-YCbCr-store-in-32-bits-where-it.patch
