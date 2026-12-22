@@ -407,7 +407,7 @@ jobs:
           TAG=$GITHUB_REF_NAME
           # Determine release title based on tag type
           if [[ "$GITHUB_REF" == refs/tags/ridroid-* ]]; then
-            TITLE="Ridroid ${TAG#ridroid-}"
+            TITLE="Ridroid ${TAG#ridroid-}"; TITLE="${TITLE/-fix/ Fix}"
           else
             TITLE="iDroid ${TAG#v}"
           fi
