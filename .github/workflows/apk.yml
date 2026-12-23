@@ -461,8 +461,8 @@ jobs:
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" beta/iDroid-beta.apk beta/iDroid-beta.apk.sha256 --clobber
-            gh release edit "$TAG" --prerelease --latest=false --title "iDroid beta $VERSION" --notes-file notes.md
+            gh release edit "$TAG" --prerelease --latest=false --title "Ridroid beta $VERSION" --notes-file notes.md
           else
             gh release create "$TAG" beta/iDroid-beta.apk beta/iDroid-beta.apk.sha256 --verify-tag \
-              --prerelease --latest=false --title "iDroid beta $VERSION" --notes-file notes.md
+              --prerelease --latest=false --title "Ridroid beta $VERSION" --notes-file notes.md
           fi
