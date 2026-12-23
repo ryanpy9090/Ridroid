@@ -6,7 +6,6 @@ import android.Manifest;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothDevice;
-import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -19,6 +18,7 @@ import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
 import android.system.StructPollfd;
+import android.util.Log;
 
 import java.io.FileDescriptor;
 import java.io.IOException;
@@ -27,6 +27,17 @@ import java.util.Map;
 
 /** A single foreground BR/EDR inquiry, scoped to the guest's open socket. */
 final class BluetoothInquiry extends BroadcastReceiver {
+    private static final String TAG = "iDroidBluetooth";
+    private static volatile long lastRefusedAt;
+
+    /** Says at most once in a while why an inquiry did not start: a scan that found nothing
+     *  otherwise reads in a report as if the app never asked the radio for anything. */
+    private static void refused(long now, String why) {
+        if (now - lastRefusedAt < 30_000) return;
+        lastRefusedAt = now;
+        Log.i(TAG, "no inquiry: " + why);
+    }
+
     private final FileDescriptor fd;
     private final BluetoothDiscovery.AudioPeers<BluetoothDevice> audio;
     private final Map<BluetoothDevice, Integer> found = new HashMap<>();
@@ -40,22 +51,17 @@ final class BluetoothInquiry extends BroadcastReceiver {
         this.observeAccessory = observeAccessory;
     }
 
-    // Discovery occupies the shared radio. Leave an existing discovery and
-    // active links alone. Never return the adapter's list of bonds.
+    // Discovery occupies the shared radio. Leave an existing discovery and active
+    // audio links alone. Never return the adapter's list of bonds.
     static boolean idle(Context context, BluetoothAdapter adapter) {
         if (!adapter.isEnabled()
                 || adapter.getProfileConnectionState(BluetoothProfile.A2DP) != BluetoothProfile.STATE_DISCONNECTED
                 || adapter.getProfileConnectionState(BluetoothProfile.HEADSET) != BluetoothProfile.STATE_DISCONNECTED)
             return false;
-        BluetoothManager manager = context.getSystemService(BluetoothManager.class);
-        if (manager == null || !manager.getConnectedDevices(BluetoothProfile.GATT).isEmpty()
-                || !manager.getConnectedDevices(BluetoothProfile.GATT_SERVER).isEmpty()) return false;
-        if (Build.VERSION.SDK_INT >= 37) {
-            for (BluetoothDevice device : adapter.getBondedDevices()) {
-                if (device.isConnected(BluetoothDevice.TRANSPORT_BREDR)
-                        || device.isConnected(BluetoothDevice.TRANSPORT_LE)) return false;
-            }
-        }
+        // A system service's own LE (GATT) links do not conflict with a BR/EDR inquiry: the
+        // radio interleaves the two. Requiring no GATT connection at all kept a phone whose
+        // stack holds one permanently (an OEM service, a wearable) from ever discovering
+        // anything (#4510), so only the audio profiles gate an inquiry now.
         return !adapter.isDiscovering();
     }
 
@@ -93,8 +99,15 @@ final class BluetoothInquiry extends BroadcastReceiver {
         context.registerReceiver(receiver, filter, Manifest.permission.BLUETOOTH_PRIVILEGED, null,
                 Build.VERSION.SDK_INT >= 33 ? Context.RECEIVER_EXPORTED : 0);
         try {
-            if (idle(context, adapter) && !receiver.stopped && Os.poll(fds, 0) == 0)
-                receiver.started = inquiry.tryStart(SystemClock.elapsedRealtime(), adapter::startDiscovery);
+            if (!receiver.stopped && Os.poll(fds, 0) == 0) {
+                if (idle(context, adapter)) {
+                    receiver.started = inquiry.tryStart(SystemClock.elapsedRealtime(), adapter::startDiscovery);
+                    if (!receiver.started)
+                        refused(SystemClock.elapsedRealtime(), "the radio-start slots are spent");
+                } else {
+                    refused(SystemClock.elapsedRealtime(), "an audio link holds the radio");
+                }
+            }
             // An existing link may prevent a radio inquiry. The accessory
             // socket can still arrive, including after ACTION_ACL_CONNECTED.
             if (observeAccessory) receiver.awaitAccessory(fds, adapter, pairing, requested);

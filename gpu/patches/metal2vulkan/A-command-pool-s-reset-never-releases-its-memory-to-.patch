@@ -1,0 +1,76 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: iDroid <idroid@localhost>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: [PATCH] A command pool's reset never releases its memory to the
+ driver
+
+Qualcomm's Adreno 840 frees a chunk of a command pool's memory twice
+when the reset releases it, under the allocation storm of moving files
+across systems, and aborts there (Scudo, in vkResetCommandPool on the
+completion thread, tiann/iDroid#4503). Keep the memory at the reset:
+the idle pools hold little next to a burst of imported surfaces, and
+the pools past IDLE_MAX the reaper destroys release it all.
+---
+ crates/metal2vulkan-runtime/src/record.rs | 36 +++++++++++++----------
+ 1 file changed, 20 insertions(+), 16 deletions(-)
+
+diff --git a/crates/metal2vulkan-runtime/src/record.rs b/crates/metal2vulkan-runtime/src/record.rs
+index 305f7e1f1a5d843504e38344e0e4f318b89bd131..de7343f3472870f67b29df746070a693dfcf5990 100644
+--- a/crates/metal2vulkan-runtime/src/record.rs
++++ b/crates/metal2vulkan-runtime/src/record.rs
+@@ -331,8 +331,7 @@ pub(crate) fn end(
+ }
+ 
+ /// The device's idle recorders: those whose pools kept their memory at the reset that idled them,
+-/// at most [`WARM`], taken first, and the rest, whose pools released it, at most [`IDLE_MAX`] in
+-/// all.
++/// at most [`WARM`], taken first, and the rest, at most [`IDLE_MAX`] in all.
+ pub(crate) struct Recorders {
+     family: u32,
+     idle: Mutex<Idle>,
+@@ -400,26 +399,31 @@ impl Recorders {
+     /// Takes back a recorder whose work has completed, or that never submitted: its pool is reset
+     /// for the next one, or, past [`IDLE_MAX`], given to the reaper to destroy.
+     ///
+-    /// While fewer than [`WARM`] idle recorders kept their memory, the reset keeps the pool's
+-    /// memory for its next command buffer, and the recorder its hazard table: releasing the
+-    /// memory at every reset made the UHD Graphics 630's Windows driver take about 170 us more per
+-    /// command buffer (a burst of 2,000 command buffers 19.6 ms against 360 ms). Past them, which
+-    /// only a burst reaches, the reset releases the pool's memory to the driver
+-    /// (`VK_COMMAND_POOL_RESET_RELEASE_RESOURCES_BIT`) and the recorder drops its hazard table, so
+-    /// the burst's recorders hold neither while idle. The reset runs outside the lock, after a read
+-    /// of the count that another thread's give-back can pass meanwhile: a recorder whose reset kept
+-    /// its memory then goes among the released ones, and holds it until its next use.
++    /// While fewer than [`WARM`] idle recorders kept their memory at the reset that idled them,
++    /// the reset keeps the pool's memory for its next command buffer, and the recorder its hazard
++    /// table: releasing the memory at every reset made the UHD Graphics 630's Windows driver take
++    /// about 170 us more per command buffer (a burst of 2,000 command buffers 19.6 ms against
++    /// 360 ms). Past them, which only a burst reaches, the recorder drops its hazard table, so
++    /// the burst's recorders hold neither while idle. The reset runs outside the lock, after a
++    /// read of the count that another thread's give-back can pass meanwhile: a recorder whose
++    /// reset kept its memory then goes among the released ones, and holds it until its next use.
++    ///
++    /// The reset never releases the pool's memory to the driver
++    /// (`VK_COMMAND_POOL_RESET_RELEASE_RESOURCES_BIT`). Qualcomm's Adreno 840 frees a chunk of
++    /// that memory twice under an allocation storm and aborts there (Scudo, on the completion
++    /// thread's `vkResetCommandPool`, #4503); the memory idle pools keep is small next to what a
++    /// burst of imported surfaces takes, and the reaper still destroys the pools past
++    /// [`IDLE_MAX`], which releases it all.
+     pub(crate) fn give_back(&self, core: &Core, mut recorder: Recorder) {
+         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+         (self.resets).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+         let warm = lock(&self.idle).warm.len() < WARM;
+-        let flags = match warm {
+-            true => vk::CommandPoolResetFlags::empty(),
+-            false => vk::CommandPoolResetFlags::RELEASE_RESOURCES,
+-        };
+         // SAFETY: no command buffer of the pool is pending. A failed reset (a lost device) leaves
+         // the pool to be destroyed.
+-        let reset = unsafe { core.device.reset_command_pool(recorder.pool, flags) };
++        let reset = unsafe {
++            core.device
++                .reset_command_pool(recorder.pool, vk::CommandPoolResetFlags::empty())
++        };
+         recorder.used = 0;
+         recorder.secondary_used = 0;
+         match warm {

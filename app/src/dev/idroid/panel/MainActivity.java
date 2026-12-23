@@ -1430,7 +1430,9 @@ public final class MainActivity extends Activity {
             panel.sampleFrames();
             syncDisplayRefreshRate();
             if (bootHelp != null && resumed && !isInPictureInPictureMode()) bootHelp.update();
-            float v = audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) / (float) maxVolume;
+            int step = mediaVolumeStep();
+            // A read Android refused is not an update: the last sent level stands this second.
+            float v = step < 0 ? sentVolume : step / (float) maxVolume;
             boolean landing = android.os.SystemClock.uptimeMillis() - guestAt < 1500;
             // Not before the answer to whose volume is newer: until then the phone's step is
             // not the one iOS is to get.
@@ -1485,7 +1487,10 @@ public final class MainActivity extends Activity {
     /** Seeds macOS with Android's current media volume whenever the volume link connects. */
     private void syncMacVolume() {
         volumeAtHide = -1;  // answered here: the phone's volume is the Mac's
-        float v = audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) / (float) maxVolume;
+        int step = mediaVolumeStep();
+        // A read Android refused seeds with the level last sent: the seed must go out, for
+        // the answer below decides whose volume is newer for this link.
+        float v = step < 0 ? (sentVolume >= 0 ? sentVolume : 0f) : step / (float) maxVolume;
         sentVolume = v;
         saveSentVolume(v);
         // The Mac has just been seeded: the level the kernel kept from before the connection
@@ -1505,7 +1510,10 @@ public final class MainActivity extends Activity {
      */
     private void decideReturn() {
         muteReplay = false;  // per connection: a flag left from the last one is not this one's
-        int step = audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+        int step = mediaVolumeStep();
+        // A read Android refused is no change outside: the replay of iOS's level stands.
+        if (step < 0) step = volumeAtHide >= 0 ? volumeAtHide
+                : sentVolume >= 0 ? Math.round(sentVolume * maxVolume) : -1;
         int atHide = volumeAtHide;
         volumeAtHide = -1;  // the question is answered once, for this link
         try {
@@ -1554,6 +1562,20 @@ public final class MainActivity extends Activity {
         applyGuestVolume();
     }
 
+    /**
+     * The media stream's current step, or -1 where Android refuses to say. Android 15+ can
+     * refuse a stream's volume to a caller (a locked stream, a volume exception another app
+     * holds, DND), and every one of these reads is on a path a crash would take down (#4494).
+     */
+    private int mediaVolumeStep() {
+        try {
+            return audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+        } catch (RuntimeException e) {
+            android.util.Log.w("iDroid", "cannot read the media volume", e);
+            return -1;
+        }
+    }
+
     /** Apply a guest volume change to Android's current media stream. */
     private void applyGuestVolume() {
         if (!linkDecided) return;  // nothing is to be applied before this link's answer
@@ -1562,8 +1584,14 @@ public final class MainActivity extends Activity {
         int step = Math.round(v * maxVolume);
         if (step < 0) step = 0;
         if (step > maxVolume) step = maxVolume;
-        if (audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) != step)
-            audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, step, 0);
+        try {
+            if (mediaVolumeStep() != step)
+                audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, step, 0);
+        } catch (RuntimeException e) {
+            // iOS has applied its level and shows its HUD either way, so the phone's stream
+            // missing this step is not worth a crash (#4494).
+            android.util.Log.w("iDroid", "cannot set the media volume to the guest's", e);
+        }
     }
 
     @Override
@@ -1583,7 +1611,7 @@ public final class MainActivity extends Activity {
         if (camera != null) camera.pause();
         if (haptics != null) { haptics.close(); haptics = null; }
         volumeHandler.removeCallbacks(volumePoll);
-        volumeAtHide = audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+        volumeAtHide = mediaVolumeStep();
         panel.sampleFrames();
         audio.unregisterAudioDeviceCallback(deviceCallback);
         unregisterReceiver(ringerMode);

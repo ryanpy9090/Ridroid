@@ -41,6 +41,7 @@ final class BluetoothLink {
     private static final BluetoothDiscovery discovery = new BluetoothDiscovery();
     // Settings asks for both transports on one tap. Limit them independently.
     private static final BluetoothDiscovery inquiry = new BluetoothDiscovery();
+    private static volatile long lastLeRefusedAt;
     private final BluetoothDiscovery offers = new BluetoothDiscovery();
 
     static File path(Context c) {
@@ -295,7 +296,17 @@ final class BluetoothLink {
                 if (!inquiry.consume(search) || classic != null) return false;
                 classic = peer;
             } else {
-                if (le != null || !discovery.reserve(request)) return false;
+                if (le != null || !discovery.reserve(request)) {
+                    // A rescan bluetoothd makes by itself has no input beside it and spends
+                    // no slot: say so once in a while, or a scan that found nothing reads in
+                    // a report as if the app never asked the radio for anything (#4510).
+                    if (now - lastLeRefusedAt >= 30_000) {
+                        lastLeRefusedAt = now;
+                        Log.i(TAG, "no LE scan: " + (le != null ? "one is already out"
+                                : "no input beside it, or the scan slots are spent"));
+                    }
+                    return false;
+                }
                 peers.begin(SystemClock.elapsedRealtime());
                 le = peer;
             }

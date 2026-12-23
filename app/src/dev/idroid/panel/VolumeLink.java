@@ -90,8 +90,8 @@ final class VolumeLink {
                     if (magic == MAGIC) listener.onVolume(volume, false);
                     else if (magic == REPLAY) listener.onVolume(volume, true);
                 }
-            } catch (IOException e) {
-                // Not up yet, or gone: try again.
+            } catch (IOException | RuntimeException e) {
+                // Not up yet, or gone, or this connection's answer threw: try again.
             } finally {
                 socket = null;
                 if (w != null) {

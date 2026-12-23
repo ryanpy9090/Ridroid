@@ -93,3 +93,4 @@ Own-kernels-work-the-YCbCr-store-in-32-bits-where-it.patch
 Decode-padded-photo-planes-in-compute-argument-buffe.patch
 Sample-single-level-BGR10-XR-sRGB-images-in-linear-l.patch
 Adreno-6xx-joins-the-floor-1.1-version-optional-feat.patch
+A-command-pool-s-reset-never-releases-its-memory-to-.patch

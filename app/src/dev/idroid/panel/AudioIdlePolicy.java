@@ -12,8 +12,14 @@ package dev.idroid.panel;
 final class AudioIdlePolicy {
     /** Initial silence-hold window after the real audio tail drains before stopping the track. */
     static final int BASE_HOLD_MS = 100;
-    /** Maximum silence-hold window reached during rapid burst/gap churn. */
-    static final int MAX_HOLD_MS = 400;
+    /**
+     * Maximum silence-hold window reached during rapid burst/gap churn. VoiceOver's gap between
+     * utterances and a music stream's sparse buffering run far past a 400 ms hold, and every
+     * hold that expires is an AudioTrack stop/start (the churn that crackles on some devices,
+     * #4497): cap the hold at the longest pause a speaking assistant or a track gap takes, so
+     * consecutive bursts never stop the track at all. A genuinely idle guest still stops it.
+     */
+    static final int MAX_HOLD_MS = 2000;
     /** If audio resumes within this window after a stop, escalate the next hold duration. */
     static final int CHURN_WINDOW_MS = 2000;
     /** Continuous uninterrupted playback required to decay the hold duration one step down. */

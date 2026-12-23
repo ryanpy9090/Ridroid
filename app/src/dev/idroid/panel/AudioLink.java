@@ -183,14 +183,39 @@ final class AudioLink {
     /** Connects again, with a track made for the settings as they are now. */
     void reconnect() {
         HostSocket s;
-        synchronized (this) { s = socket; }
+        AudioTrack stale = null;
+        synchronized (this) {
+            s = socket;
+            if (s == null) {
+                // No connection is live, so the worker holds no track: let the kept one go,
+                // or the next connection would reuse it with the old settings still on it.
+                stale = cached;
+                cached = null;
+            }
+        }
         if (s != null) {
             try { s.close(); } catch (IOException ignored) { }
         }
+        if (stale != null) stale.release();
     }
 
     private AudioDeviceInfo headset;
     private AudioTrack active;
+    // The track a clean close keeps for the next connection (worker thread only): rebuilding
+    // and reattaching one per burst is the start/stop churn that crackles per VoiceOver
+    // utterance on some devices (#4497).
+    private AudioTrack cached;
+
+    /** Whether `t` is healthy and was made for this connection's format, so it can be reused. */
+    private static boolean sameFormat(AudioTrack t, int rate, int channels, int encoding) {
+        if (t == null || t.getState() != AudioTrack.STATE_INITIALIZED) return false;
+        try {
+            return t.getSampleRate() == rate && t.getChannelCount() == channels
+                    && t.getAudioFormat().getEncoding() == encoding;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
 
     // Both input and audio device callbacks can be first on plug or unplug.
     // Hold the same lock when detaching a track, so callbacks never race release().
@@ -405,6 +430,7 @@ final class AudioLink {
         int attempt = 0;
         while (running) {
             AudioTrack track = null;
+            boolean failed = false;
             try (HostSocket s = HostSocket.connect(path)) {
                 synchronized (this) {
                     if (!running) break;
@@ -426,23 +452,37 @@ final class AudioLink {
                 // Opt-in: normal mixer keeps OEM/system effects (Dolby, spatial audio)
                 // applied to this track, as on v0.7.1. Default stays low latency so the
                 // haptic-sync timing introduced in #1568/#741 is unchanged.
-                AudioTrack.Builder builder = new AudioTrack.Builder()
-                        .setAudioAttributes(new AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_MEDIA)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-                        .setAudioFormat(new AudioFormat.Builder()
-                                .setSampleRate(rate).setChannelMask(mask)
-                                .setEncoding(encoding).build())
-                        .setBufferSizeInBytes(bufBytes)
-                        .setTransferMode(AudioTrack.MODE_STREAM);
-                if (!systemAudioEffects()) {
-                    builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY);
+                AudioTrack again = null;
+                synchronized (this) {
+                    if (sameFormat(cached, rate, channels, encoding)) again = cached;
                 }
-                track = builder.build();
-                appliedGain = -1f;  // a fresh track starts at full volume; reapply focus gain
+                if (again != null) {
+                    track = again;
+                } else {
+                    // A track of another format is not reusable: let its memory go before
+                    // building this one, so a format change cannot hold two tracks.
+                    AudioTrack prior;
+                    synchronized (this) { prior = cached; cached = null; }
+                    if (prior != null) prior.release();
+                    AudioTrack.Builder builder = new AudioTrack.Builder()
+                            .setAudioAttributes(new AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                            .setAudioFormat(new AudioFormat.Builder()
+                                    .setSampleRate(rate).setChannelMask(mask)
+                                    .setEncoding(encoding).build())
+                            .setBufferSizeInBytes(bufBytes)
+                            .setTransferMode(AudioTrack.MODE_STREAM);
+                    if (!systemAudioEffects()) {
+                        builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY);
+                    }
+                    track = builder.build();
+                }
+                appliedGain = -1f;  // a fresh or held track starts silent; reapply focus gain
                 synchronized (this) {
                     if (!running) break;
                     active = track;
+                    cached = track;
                     route();
                 }
                 int bufFrames = Math.max(1, track.getBufferSizeInFrames());
@@ -615,6 +655,10 @@ final class AudioLink {
                         float startGain = focusGain;
                         try { track.setVolume(startGain); } catch (IllegalStateException e) { return; }
                         appliedGain = startGain;
+                        // A reused track's head kept counting across its stops: flush clears
+                        // what is still queued (nothing of this burst) and resets the head, so
+                        // the frame accounting below starts at zero as on a brand-new track.
+                        if (track.getPlaybackHeadPosition() != 0) track.flush();
                         lastHead = track.getPlaybackHeadPosition();
                         written = 0;
                         played = 0;
@@ -681,13 +725,18 @@ final class AudioLink {
                 }
             } catch (IOException | RuntimeException e) {
                 if (running) Log.d(TAG, "audio link reconnect", e);
+                failed = true;
             } finally {
                 latencyMs = 0;
+                // A clean close keeps the track for the next connection (#4497); a failed
+                // session or a stopped link lets it go with its native memory.
+                boolean keep = !failed && running;
                 synchronized (this) {
                     socket = null;
                     active = null;
+                    if (!keep && cached == track) cached = null;
                 }
-                if (track != null) track.release();
+                if (track != null && !keep) track.release();
                 // The worker owns focus cleanup across its whole lifetime. stop() closes
                 // the socket and interrupts, which lands here even if a request was in
                 // flight, so a stopped activity can never keep audio focus. No burst is

@@ -60,7 +60,7 @@ final class FirmwareDownload {
         volatile long done;
         volatile double speed;     // bytes a second, smoothed
         volatile int retryIn;      // seconds, while WAITING
-        volatile String error;     // while FAILED
+        volatile String error;     // while WAITING (the last attempt's) and while FAILED
         volatile boolean noSpace;  // while FAILED
     }
 
@@ -280,7 +280,11 @@ final class FirmwareDownload {
                     return;
                 }
                 // The network, most likely: again, after a while that grows to half a minute.
+                // What ended the attempt is what the guide's wait line says, so a phone that
+                // never gets through shows why (a portal, a proxy, a reset) and not just that
+                // it is waiting (#4465).
                 Log.w(TAG, "firmware download: " + e + "; again in " + wait + " s");
+                status.error = e.getMessage();
                 status.speed = 0;
                 status.phase = Phase.WAITING;
                 for (int s = wait; s > 0 && !stopped; s--) {
@@ -839,7 +843,13 @@ final class FirmwareDownload {
         int code = -1;
         try {
             code = c.getResponseCode();
-            if (code == 200) throw new Failed("the firmware on Apple's server has changed", false);
+            if (code == 200)
+                // A whole-body answer to a range request: with an ETag sent, the archive the
+                // ETag named is gone; without one, this connection's server (a portal or a
+                // proxy ahead of Apple's) did not honor the range at all (#4465).
+                throw new Failed(etag == null
+                        ? "the server ignored the byte range (HTTP 200); try another network or a local IPSW"
+                        : "the firmware on Apple's server has changed", false);
             if (code == 404 || code == 410) throw new Failed("the firmware is no longer on Apple's server (" + code + ")", false);
             if (code == 416 && !FirmwareRange.unsatisfiedSameArchive(
                     FirmwareRange.singleContentRange(c.getHeaderFields()), device.ipswSize))

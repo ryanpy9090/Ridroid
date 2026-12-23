@@ -17,23 +17,37 @@ public final class IdroidApp extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
-        HostPrivilege.init(this);
+        // The privilege backend is optional: an init that fails (a repackaged install whose
+        // data or provider is not as expected, #4491) must not abort the whole app's start.
+        try {
+            HostPrivilege.init(this);
+        } catch (Throwable t) {
+            android.util.Log.w("iDroid", "privilege backend unavailable", t);
+        }
     }
 
     @Override
     public Resources getResources() {
-        String tag = AppLanguage.saved(this);
-        if (tag.isEmpty()) return super.getResources();
-        Context c = localized;
-        if (c == null || !tag.equals(localizedTag)) {
-            synchronized (this) {
-                if (localized == null || !tag.equals(localizedTag)) {
-                    localized = AppLanguage.wrap(getBaseContext(), tag);
-                    localizedTag = tag;
+        // The system calls this before onCreate (theme inflation): any failure here is a
+        // crash loop with no way in, so fall back to the unwrapped resources instead (#4491).
+        try {
+            String tag = AppLanguage.saved(this);
+            if (tag.isEmpty()) return super.getResources();
+            Context c = localized;
+            if (c == null || !tag.equals(localizedTag)) {
+                synchronized (this) {
+                    if (localized == null || !tag.equals(localizedTag)) {
+                        localized = AppLanguage.wrap(getBaseContext(), tag);
+                        localizedTag = tag;
+                    }
+                    c = localized;
                 }
-                c = localized;
             }
+            return c.getResources();
+        } catch (Throwable t) {
+            android.util.Log.w("iDroid", "app language resources unavailable", t);
+            localized = null;
+            return super.getResources();
         }
-        return c.getResources();
     }
 }
