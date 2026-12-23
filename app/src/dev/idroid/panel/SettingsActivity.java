@@ -73,7 +73,7 @@ public final class SettingsActivity extends Activity {
     private String hint;       // a choice just made, said under the card it belongs to
     private boolean showDesktopSetup;
     private boolean resumedOnce;
-    private boolean micEnabled;
+    private boolean micEnabled, cellularGranted;
     private boolean restartingMac;
     private android.animation.ValueAnimator revealAnim;
     private View revealTarget;
@@ -174,7 +174,7 @@ public final class SettingsActivity extends Activity {
         if (rebuildIcons != null && rebuildIcons.isChecked() != panelPrefs.getBoolean(
                 IconCache.REBUILD + Device.current(this).model, false)) render();
         if (resumedOnce && page == Page.HARDWARE && Device.current(this) == Device.PHONE
-                && micEnabled != MicLink.enabled(this)) render();
+                && (micEnabled != MicLink.enabled(this) || cellularGranted != CellularLink.granted(this))) render();
         // The preference listener is unregistered on stop: a routing changed from the panel
         // while this task was away is not replayed, so re-read it here.
         if (resumedOnce && page == Page.CONTROLS && Device.current(this) == Device.PAD
@@ -545,20 +545,22 @@ public final class SettingsActivity extends Activity {
                     results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
             MicLink.toggle(this, granted);
             render();
-            if (!granted && results.length > 0 && !isFinishing() && !isDestroyed()
-                    && !shouldShowRequestPermissionRationale(android.Manifest.permission.RECORD_AUDIO)) {
-                Dialogs.builder(this).setTitle(R.string.mic_input).setMessage(R.string.mic_denied)
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .setPositiveButton(R.string.settings_title, (dialog, which) -> {
-                            try {
-                                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                        android.net.Uri.fromParts("package", getPackageName(), null)));
-                            } catch (ActivityNotFoundException e) {
-                                openSettingsAction(Settings.ACTION_SETTINGS);
-                            }
-                        }).show();
-            }
+            if (!granted) permissionDenied(permissions, R.string.mic_input, R.string.mic_denied);
+        } else if (request == CellularLink.REQUEST) {
+            if (CellularLink.granted(this)) CellularLink.toggle(this, true);
+            else permissionDenied(permissions, R.string.cellular_status, R.string.cellular_status_denied);
+            render();
         }
+    }
+
+    /** Android asks no more for a permission denied for good: only its settings can still allow it. */
+    private void permissionDenied(String[] permissions, int title, int message) {
+        if (permissions.length == 0 || isFinishing() || isDestroyed()
+                || shouldShowRequestPermissionRationale(permissions[0])) return;
+        Dialogs.builder(this).setTitle(title).setMessage(message)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.settings_title, (dialog, which) -> appPermissions())
+                .show();
     }
 
     /** Whether a page has anything to show for the device that runs: asked before a row leads to it, and of a page restored. */
@@ -850,6 +852,7 @@ public final class SettingsActivity extends Activity {
         if (titleRes == R.string.phone_immersive) summaryRes = R.string.phone_immersive_detail;
         else if (titleRes == R.string.phone_pixel_perfect) summaryRes = R.string.phone_pixel_perfect_detail;
         else if (titleRes == R.string.settings_dynamic_island) summaryRes = R.string.settings_dynamic_island_detail;
+        else if (titleRes == R.string.settings_lock_screen) summaryRes = R.string.settings_lock_screen_detail;
         else if (titleRes == R.string.safe_start) summaryRes = R.string.safe_detail;
         else if (titleRes == R.string.settings_delete_system) summaryRes = R.string.settings_delete_system_detail;
         else if (titleRes == R.string.settings_serial) summaryRes = R.string.settings_serial_detail;
@@ -1074,6 +1077,10 @@ public final class SettingsActivity extends Activity {
                         "dynamic island notch " + searchTranslations(islandRes),
                         R.drawable.ic_ui_home_display, indigo);
             }
+            indexSetting(R.string.settings_lock_screen,
+                    "lock screen cover sheet passcode wake sleep side button return entry "
+                            + "锁屏 锁定 密码 唤醒 返回 进入 鎖定畫面 密碼",
+                    Page.DISPLAY, R.drawable.ic_ui_home_display, indigo);
             indexSetting(R.string.panel_guest,
                     "guest brightness dim 客户 访客 调光", Page.DISPLAY,
                     R.drawable.ic_ui_home_display, indigo);
@@ -1257,6 +1264,11 @@ public final class SettingsActivity extends Activity {
                         R.drawable.ic_ui_home_hardware, blue);
                 indexSetting(R.string.location_access,
                         "location gps permission 位置 定位 权限", Page.HARDWARE,
+                        R.drawable.ic_ui_home_hardware, blue);
+            }
+            if (CellularLink.supported(this)) {
+                indexSetting(R.string.cellular_status,
+                        "cellular signal sim carrier phone permission 蜂窝 信号 双卡 运营商 电话 权限", Page.HARDWARE,
                         R.drawable.ic_ui_home_hardware, blue);
             }
             if (Build.VERSION.SDK_INT >= 37) {
@@ -1598,6 +1610,11 @@ public final class SettingsActivity extends Activity {
                 });
             });
             ui.footer(islandGroup, getString(R.string.settings_dynamic_island_detail));
+            ui.switchRow(group(null), getString(R.string.settings_lock_screen),
+                    getString(R.string.settings_lock_screen_detail),
+                    panelPrefs.getBoolean(LockScreen.LOCK_PREF, false),
+                    (button, checked) -> panelPrefs.edit()
+                            .putBoolean(LockScreen.LOCK_PREF, checked).apply());
         }
         g = group(getString(R.string.panel_brightness));
         android.widget.SeekBar brightness = new android.widget.SeekBar(this);
@@ -1879,6 +1896,17 @@ public final class SettingsActivity extends Activity {
         if (current.ios())
             locationDetail = row(g, getString(R.string.location_access), getString(locationSummary()),
                     v -> appPermissions());
+        cellularGranted = CellularLink.granted(this);
+        if (CellularLink.supported(this)) {
+            boolean optedIn = CellularLink.optedIn(this);
+            ui.switchRow(g, getString(R.string.cellular_status),
+                    getString(optedIn && !cellularGranted ? R.string.cellular_status_revoked
+                            : R.string.cellular_status_detail), optedIn,
+                    (button, checked) -> {
+                        CellularLink.toggle(this, checked);
+                        button.post(this::render);
+                    });
+        }
         if (Build.VERSION.SDK_INT >= 37) {
             lanDetail = row(g, getString(R.string.net_lan), getString(lanSummary()), v -> manageLan());
         }
@@ -3243,7 +3271,7 @@ public final class SettingsActivity extends Activity {
         ImageView icon = new ImageView(this);
         icon.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));
         head.addView(icon, new LinearLayout.LayoutParams(dp(88), dp(88)));
-        TextView name = label(head, "iDroid", 24, WHITE);
+        TextView name = label(head, "Ridroid", 24, WHITE);
         name.setTypeface(Typeface.DEFAULT_BOLD);
         name.setPadding(0, dp(10), 0, 0);
         name.setGravity(Gravity.CENTER_HORIZONTAL);

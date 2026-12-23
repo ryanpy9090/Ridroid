@@ -46,12 +46,13 @@ final class GuestFiles {
 
     private GuestFiles() { }
 
-    static void install(Context c, File root, boolean enableCamera, boolean enableSileo, boolean islandFill) {
+    static void install(Context c, File root, boolean enableCamera, boolean enableSileo,
+            boolean islandFill, boolean lockScreen) {
         Device device = Device.current(c);
         if (device == Device.MAC) {
             copyCached(c, "assets/audio-mac/iDroidAudio.driver/", new File(root, "Library/Audio/Plug-Ins/HAL/iDroidAudio.driver"));
             copyCached(c, "assets/daemons-mac/", new File(root, "usr/libexec"));
-            daemonJobs(c, root, false, null);
+            daemonJobs(c, root, false, null, null);
             timeZone(root, device);
             registry(c, root);
             return;
@@ -59,12 +60,16 @@ final class GuestFiles {
         if (device.tvos()) {
             // Interrupted boots can otherwise send PreBoard into hardware recovery.
             new File(root, "private/var/mobile/Library/Caches/com.apple.PreBoard/BootCount").delete();
+            // The installer daemon alone of iDroid's daemons runs here too: it serves the
+            // IPA inbox for the Apple TV's apps (fwprep writes its job where the binary is,
+            // tools/fwprep/launchd.go). The others are built for the phone's system.
+            installerDaemon(c, root);
             timeZone(root, device);
         }
         if (!device.ios()) {  // the daemons and the driver are built for iOS
             // fwprep's part of an update all the same: its daemon lists and the cache's code
             // patches for a root an older build prepared (iDroid's own jobs it leaves out there).
-            daemonJobs(c, root, false, null);
+            daemonJobs(c, root, false, null, null);
             registry(c, root);
             return;
         }
@@ -79,12 +84,14 @@ final class GuestFiles {
             Log.w(TAG, "CarPlay disabled for this boot: the display encoder could not be installed");
             CarPlay.stop();
         }
+        if (device == Device.PHONE) cellular(c, root);
         copyCached(c, "assets/gamepad/", new File(root, "System/Library/HIDPlugins/ServiceFilters"));
         appCryptex(c, root, device);
         // With the launch daemons of the bootstrap's packages where that setting is on: a
         // boot without it (off, or a safe boot) runs none of them.
         boolean jobsReady = daemonJobs(c, root, enableSileo && SileoBootstrap.isInstalled(root),
-                device == Device.PHONE ? (islandFill ? "yes" : "no") : null);
+                device == Device.PHONE ? (islandFill ? "yes" : "no") : null,
+                device == Device.PHONE ? (lockScreen ? "yes" : "no") : null);
         if (!jobsReady && CarPlay.enabled(c)) {
             Log.w(TAG, "CarPlay disabled for this boot: the guest services could not be prepared");
             CarPlay.stop();
@@ -463,11 +470,37 @@ final class GuestFiles {
     }
 
     /**
+     * idroid-installd alone into a tvOS root's /usr/libexec: it serves the app's IPA inbox
+     * there as in iOS (Installer), and is the one daemon of the set that is not built for
+     * the phone's system alone. Written anew at every boot, as the other daemons' copies are.
+     */
+    private static void installerDaemon(Context c, File root) {
+        File to = new File(root, "usr/libexec/idroid-installd");
+        File tmp = new File(root, "usr/libexec/idroid-installd.new");
+        try (java.util.zip.ZipFile apk = new java.util.zip.ZipFile(c.getApplicationInfo().sourceDir)) {
+            java.util.zip.ZipEntry entry = apk.getEntry("assets/daemons/idroid-installd");
+            if (entry == null) {
+                Log.w(TAG, "no idroid-installd in this build");
+                return;
+            }
+            try (InputStream in = apk.getInputStream(entry); OutputStream out = new FileOutputStream(tmp)) {
+                byte[] buf = new byte[1 << 16];
+                for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+            }
+            chmod(tmp, 0755);
+            if (!tmp.renameTo(to)) throw new IOException("cannot put idroid-installd in place");
+        } catch (IOException e) {
+            Log.w(TAG, "cannot install the installer daemon", e);
+            tmp.delete();
+        }
+    }
+
+    /**
      * fwprep owns the job cache, which a firmware install replaces: `fwprep job` decides what
      * a root needs (an older prune version, a missing stamp, iDroid's jobs, the guest daemons
      * present) and changes nothing where it is current, so it runs before every boot.
      */
-    private static boolean daemonJobs(Context c, File root, boolean packages, String islandFill) {
+    private static boolean daemonJobs(Context c, File root, boolean packages, String islandFill, String lockScreen) {
         if (!new File(root, "System/Library/xpc/launchd.plist").exists()
                 && !new File(root, "System/Library/xpc/launchd.plist.orig").exists()) return false;
         try {
@@ -483,6 +516,10 @@ final class GuestFiles {
             if (islandFill != null) {
                 command.add("-island-fill");
                 command.add(islandFill);
+            }
+            if (lockScreen != null) {
+                command.add("-lockscreen");
+                command.add(lockScreen);
             }
             Process p = new ProcessBuilder(command)
                     .redirectErrorStream(true)
@@ -541,6 +578,18 @@ final class GuestFiles {
      */
     static int copy(Context c, String prefix, File to) {
         return copy(c, prefix, to, false);
+    }
+
+    /** The daemon that shows the phone's SIM cards in the status bar, while that is turned on (CellularLink). */
+    private static void cellular(Context c, File root) {
+        boolean on = CellularLink.optedIn(c);
+        File daemon = new File(root, "usr/libexec/idroid-cellular");
+        // SpringBoard keeps what the daemon published, and would show it again before there is
+        // anything newer, or for good once the daemon is gone.
+        if (on || daemon.exists())
+            new File(root, "private/var/mobile/Library/SpringBoard/StatusBarOverrides.archive").delete();
+        if (on) copyCached(c, "assets/cellular/", daemon.getParentFile());
+        else daemon.delete();
     }
 
     /** Same as {@link #copy(Context, String, File)} with a persistent fingerprint stamp for stable destinations. */

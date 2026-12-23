@@ -105,7 +105,7 @@ final class Installer {
 
     static void recover(Context c) {
         Device device = Device.current(c);
-        if (!device.ios()) return;
+        if (!device.ios() && !device.tvos()) return;
         File home = device.home(c);
         run(home, () -> {
             try { new InstallJobs(home).recover(); }
@@ -119,7 +119,7 @@ final class Installer {
         Context app = activity.getApplicationContext();
         // 固定选择时的系统目录。排队期间切换设备不会把安装包投递给另一个系统。
         Device device = Device.current(app);
-        if (!device.ios()) return;
+        if (!device.ios() && !device.tvos()) return;
         File home = device.home(app);
         ClipData clip = intent.getClipData();
         run(home, () -> {
@@ -175,6 +175,10 @@ final class Installer {
             } else if (incomplete != null) {
                 // The daemon would refuse this too, but only after copying it into the inbox.
                 failure = incomplete;
+            } else if (Device.current(c).tvos() && IpaPayload.isIosOnly(part)) {
+                // A tvOS guest cannot run the iPhone's apps: refused here, where the panel
+                // says why, rather than after the guest has registered them.
+                failure = c.getString(R.string.ipa_not_tvos);
             } else {
                 // 先记录等待状态再发布完整目录，避免覆盖客体刚写回的结果。
                 store.save(job, "waiting", "");

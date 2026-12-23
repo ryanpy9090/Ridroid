@@ -234,6 +234,17 @@ for daemon in build/guest-installer/idroid-installd build/guest-installer/idroid
   fi
 done
 (cd "$O" && zip -q -r base.apk assets/daemons)
+if [ -f build/guest-cellular/idroid-cellular ]; then
+  mkdir -p "$O/assets/cellular"
+  cp build/guest-cellular/idroid-cellular "$O/assets/cellular/"
+  (cd "$O" && zip -q -r base.apk assets/cellular)
+else
+  # This fork's kept ios bundle is built on a runner without Xcode and predates the
+  # cellular daemon (scripts/build-cellular.sh needs the iOS SDK): the SIM status bar
+  # stays off until the bundle is refreshed. Not one of the fatal misses the APK step
+  # greps for ('build-apk.sh: no' lines).
+  echo "build-apk.sh: skipping the cellular daemon (no build/guest-cellular/idroid-cellular)"
+fi
 mkdir -p "$O/assets/daemons-mac"
 if [ -f build/guest-dns/idroid-dns-mac ]; then
   cp build/guest-dns/idroid-dns-mac "$O/assets/daemons-mac/idroid-dns"

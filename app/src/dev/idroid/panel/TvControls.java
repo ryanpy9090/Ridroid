@@ -26,6 +26,7 @@ final class TvControls extends FrameLayout {
 
     private final Activity activity;
     private final TextView button;
+    private final TextView back;
     private final LinearLayout keys;
     private final View cover;
     private final Runnable darken = () -> setDark(true);
@@ -58,6 +59,23 @@ final class TvControls extends FrameLayout {
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         below.bottomMargin = dp(48);  // clear of Android's own gesture along the bottom
         addView(keys, below);
+
+        // The back the panel itself answers: tvOS is remote-driven, and this tap is the
+        // remote's Back where no remote gesture reaches. Bottom-right, inside the safe
+        // area the keys row already keeps; gone while the picture is on the external
+        // display (its keys row has the Back) and while this screen is darkened.
+        back = pill();
+        back.setText(R.string.tv_back);
+        back.setContentDescription(activity.getString(R.string.tv_back));
+        back.setPadding(0, 0, 0, 0);  // the circle's 48 dp are all hit target
+        back.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            press.accept(TvRemote.BACK);
+        });
+        LayoutParams corner = new LayoutParams(dp(48), dp(48), Gravity.BOTTOM | Gravity.END);
+        corner.bottomMargin = dp(48);  // clear of Android's own gesture along the bottom
+        corner.setMarginEnd(dp(28));
+        addView(back, corner);
 
         cover = new View(activity);  // takes no touches: they go on to the remote
         cover.setBackgroundColor(Color.BLACK);
@@ -152,6 +170,7 @@ final class TvControls extends FrameLayout {
     private void syncButton() {
         button.setVisibility(available && !dark ? VISIBLE : GONE);
         keys.setVisibility(active && !dark ? VISIBLE : GONE);
+        back.setVisibility(!dark && !active ? VISIBLE : GONE);
     }
 
     private int dp(int v) {

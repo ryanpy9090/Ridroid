@@ -11,7 +11,7 @@ import java.net.URISyntaxException;
  * on a JVM.
  */
 final class UpdateSite {
-    static final String REPO = "tiann/iDroid";
+    static final String REPO = "ryanpy9090/Ridroid";
     static final String BETA_TAG = "beta";  // the pre-release apk.yml keeps at the latest beta build
     private static final String SITE = "https://github.com/" + REPO;
 
@@ -42,7 +42,7 @@ final class UpdateSite {
 
     /**
      * The tag in the address of one of this project's release pages, as a redirect gives it
-     * ("https://github.com/tiann/iDroid/releases/tag/v0.9", or the same from its slash): "v0.9".
+     * ("https://github.com/ryanpy9090/Ridroid/releases/tag/v0.9", or the same from its slash): "v0.9".
      * Null where the address is not one.
      */
     static String tagOf(String location) {
@@ -77,9 +77,15 @@ final class UpdateSite {
         }
     }
 
-    /** The version a release's tag names, as the API's did: "v0.9" is "0.9". */
+    /**
+     * The version a release's tag names, as the API's did: "v0.9" is "0.9". This fork's
+     * release tags carry the workflow's prefix (apk.yml: "ridroid-beta-0.12.0-87-g4ea48d7c"),
+     * and the build they name is VERSION_NAME without it (scripts/build-apk.sh): the version
+     * of that tag is "0.12.0-87-g4ea48d7c", which is what compare() reads.
+     */
     static String versionOfTag(String tag) {
         if (tag == null) return null;
+        if (tag.startsWith("ridroid-beta-")) tag = tag.substring("ridroid-beta-".length());
         return tag.startsWith("v") || tag.startsWith("V") ? tag.substring(1) : tag;
     }
 

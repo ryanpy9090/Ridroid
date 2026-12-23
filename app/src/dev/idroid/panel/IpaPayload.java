@@ -91,6 +91,32 @@ final class IpaPayload {
         return null;
     }
 
+    /**
+     * Whether the app is built for the iPhone's system and so cannot run on a tvOS guest:
+     * its Info.plist names the SDK it was built against (DTPlatformName), "iphoneos" for the
+     * iPhone's, "appletvos" for the Apple TV's. False where it does not say: an app without
+     * the key is the daemon's to judge.
+     */
+    static boolean isIosOnly(File staging) {
+        File payload = new File(staging, "Payload");
+        String[] names = payload.list();
+        if (names == null) return false;
+        for (String name : names) {
+            if (!name.endsWith(".app")) continue;
+            File plist = new File(new File(payload, name), "Info.plist");
+            if (!plist.isFile() || plist.length() == 0 || plist.length() > MAX_INFO) return false;
+            Map<String, String> info;
+            try {
+                info = read(Files.readAllBytes(plist.toPath()));
+            } catch (IOException | RuntimeException unreadable) {
+                return false;
+            }
+            String platform = info == null ? null : info.get("DTPlatformName");
+            return platform != null && (platform.equals("iphoneos") || platform.equals("iphonesimulator"));
+        }
+        return false;
+    }
+
     /** The top-level dictionary of a property list, in either of the two formats. */
     private static Map<String, String> read(byte[] data) {
         byte[] binary = {'b', 'p', 'l', 'i', 's', 't', '0', '0'};

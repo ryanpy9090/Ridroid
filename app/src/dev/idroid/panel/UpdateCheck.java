@@ -205,7 +205,7 @@ final class UpdateCheck {
 
     /** A release of a tag as the site gives it: the APK by the name the workflow gives it, in the browser as before. */
     private static Release release(String version, String notes, String tag, boolean beta, String current) {
-        return new Release(version, "iDroid " + version, notes, UpdateSite.asset(tag), UpdateSite.page(tag), beta);
+        return new Release(version, "Ridroid " + version, notes, UpdateSite.asset(tag), UpdateSite.page(tag), beta);
     }
 
     /** Whether the address has the file (a HEAD, not the file). */
@@ -451,7 +451,9 @@ final class UpdateCheck {
                 }
             }
             String name = j.optString("name", tag);
-            String version = beta ? lastWord(name) : tag;
+            // The tag names the version: upstream's "v0.9" as "0.9", this fork's
+            // "ridroid-beta-0.12.0-87-g4ea48d7c" as the build it names (UpdateSite).
+            String version = beta ? lastWord(name) : UpdateSite.versionOfTag(tag);
             if (version.startsWith("v") || version.startsWith("V")) version = version.substring(1);
             if (beta && (version.isEmpty() || !Character.isDigit(version.charAt(0))))
                 throw new java.io.IOException("beta without a version: " + name);
