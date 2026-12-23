@@ -211,7 +211,7 @@ final class AudioLink {
         if (t == null || t.getState() != AudioTrack.STATE_INITIALIZED) return false;
         try {
             return t.getSampleRate() == rate && t.getChannelCount() == channels
-                    && t.getAudioFormat().getEncoding() == encoding;
+                    && t.getFormat().getEncoding() == encoding;
         } catch (RuntimeException e) {
             return false;
         }
