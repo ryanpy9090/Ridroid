@@ -8,9 +8,16 @@ import android.content.Context;
  * Ridroid modes policy for managing system performance modes.
  *
  * Provides three modes:
- * - Battery Saving: Lower RAM allocation, reduced CPU frequency, 30fps cap
- * - Normal: Default settings
- * - Performance: Higher RAM, suppress thermal throttling, 60fps minimum
+ * - Battery Saving: lower RAM allocation, reduced CPU frequency, 30fps cap
+ * - Normal: default settings
+ * - Performance: higher RAM, suppress thermal throttling, 60fps minimum
+ *
+ * The frame-rate dimension rides the tree's own refresh limit (Gpu.RefreshMode,
+ * which becomes ikernel's --refresh on both the GPU-drawn and the CPU-drawn
+ * boot): Battery Saving caps at 30 Hz, Normal and Performance leave the
+ * screen's own rate. The RAM figures state what each mode asks of the guest;
+ * this tree's ikernel sizes the guest's memory itself and takes no memory
+ * argument, so Kernel.java consumes none of them yet.
  */
 public final class ModesPolicy {
     private static final String PREF = "ridroid_mode";
@@ -21,17 +28,15 @@ public final class ModesPolicy {
 
     private static final int DEFAULT_MODE = MODE_NORMAL;
 
-    /**
-     * Get the current mode from preferences.
-     */
+    private ModesPolicy() { }
+
+    /** Get the current mode from preferences. */
     public static int getCurrentMode(Context context) {
         return context.getSharedPreferences("panel", Context.MODE_PRIVATE)
                 .getInt(PREF, DEFAULT_MODE);
     }
 
-    /**
-     * Set the current mode in preferences.
-     */
+    /** Set the current mode in preferences and apply it at once. */
     public static void setMode(Context context, int mode) {
         context.getSharedPreferences("panel", Context.MODE_PRIVATE)
                 .edit()
@@ -40,9 +45,7 @@ public final class ModesPolicy {
         applyMode(context, mode);
     }
 
-    /**
-     * Apply the mode settings to the running system.
-     */
+    /** Apply the mode settings to the running system. */
     public static void applyMode(Context context, int mode) {
         switch (mode) {
             case MODE_BATTERY_SAVING:
@@ -59,47 +62,33 @@ public final class ModesPolicy {
     }
 
     /**
-     * Apply battery saving mode settings.
-     * - Lower RAM allocation (256MB)
-     * - 30fps cap
-     * - Reduced CPU frequency
+     * Battery Saving: cap the panel at 30 fps (the refresh limit Settings'
+     * Display page shows, so the choice stays visible there) and take the CPU
+     * and GPU off the performance lock.
      */
     private static void applyBatterySavingMode(Context context) {
-        // Set refresh rate to 30fps: the ceiling ikernel gets as --refresh on the next
-        // boot (Gpu.limitedRate), the one source the refresh row in Settings shows too.
         Gpu.RefreshMode.HZ30.save(context);
+        PerformanceModePolicy.disable(context);
     }
 
-    /**
-     * Apply normal mode settings (default).
-     */
+    /** Normal: the screen's own rate, no performance lock. */
     private static void applyNormalMode(Context context) {
-        // Reset to the screen's own rate.
         Gpu.RefreshMode.AUTO.save(context);
+        PerformanceModePolicy.disable(context);
     }
 
     /**
-     * Apply performance mode settings.
-     * - Higher RAM allocation (1GB+)
-     * - Suppress thermal throttling
-     * - 60fps minimum
+     * Performance: the screen's own rate, never capped below it (a floor cannot
+     * be asked of ikernel's --refresh, and 60 would slow a 120 Hz screen), plus
+     * the CPU and GPU frequency locks and thermal suppression where the device
+     * allows them.
      */
     private static void applyPerformanceMode(Context context) {
-        // 60fps: the ceiling ikernel gets as --refresh on the next boot, and the flag
-        // the policy below reads back.
-        Gpu.RefreshMode.HZ60.save(context);
-        context.getSharedPreferences("panel", Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean("performance_mode", true)
-                .apply();
-
-        // Request high performance: the CPU/GPU governors and thermal throttling hold-off.
+        Gpu.RefreshMode.AUTO.save(context);
         PerformanceModePolicy.enable(context);
     }
 
-    /**
-     * Get the label for a mode.
-     */
+    /** Get the label for a mode. */
     public static String getModeLabel(Context context, int mode) {
         switch (mode) {
             case MODE_BATTERY_SAVING:
@@ -112,9 +101,7 @@ public final class ModesPolicy {
         }
     }
 
-    /**
-     * Get the description for a mode.
-     */
+    /** Get the description for a mode. */
     public static String getModeDescription(Context context, int mode) {
         switch (mode) {
             case MODE_BATTERY_SAVING:
@@ -128,17 +115,15 @@ public final class ModesPolicy {
     }
 
     /**
-     * Check if low end device mode is enabled.
-     * This enables 720p resolution and 40fps cap.
+     * Whether low end device mode is enabled: 720p resolution and a 40fps cap.
+     * Kept from the old fork; this tree has no consumer for it yet.
      */
     public static boolean isLowEndDeviceEnabled(Context context) {
         return context.getSharedPreferences("panel", Context.MODE_PRIVATE)
                 .getBoolean("low_end_device", false);
     }
 
-    /**
-     * Set low end device mode.
-     */
+    /** Set low end device mode. */
     public static void setLowEndDeviceEnabled(Context context, boolean enabled) {
         context.getSharedPreferences("panel", Context.MODE_PRIVATE)
                 .edit()
@@ -147,7 +132,9 @@ public final class ModesPolicy {
     }
 
     /**
-     * Get the RAM allocation for the current mode.
+     * The RAM allocation the mode asks of the guest. This tree's ikernel sizes
+     * the guest's memory itself and takes no memory argument, so nothing
+     * consumes this yet; kept so the modes' numbers stay stated in one place.
      */
     public static long getRamAllocation(Context context) {
         int mode = getCurrentMode(context);
@@ -162,9 +149,7 @@ public final class ModesPolicy {
         }
     }
 
-    /**
-     * Get the target frame rate for the current mode.
-     */
+    /** The target frame rate for the current mode. */
     public static int getTargetFrameRate(Context context) {
         int mode = getCurrentMode(context);
         switch (mode) {

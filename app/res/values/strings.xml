@@ -436,12 +436,12 @@
     <string name="settings_priv_status_shizuku_adb">Active (Shizuku ADB)</string>
     <string name="settings_priv_status_waiting">%1$s · Tap to connect or change mode</string>
 
-    <!-- Ridroid modes: one posture for the whole system (battery saving / normal / performance). -->
-    <string name="settings_modes">Modes</string>
+    <!-- Ridroid modes -->
+    <string name="settings_modes">Ridroid Modes</string>
     <string name="settings_modes_battery">Battery Saving</string>
     <string name="settings_modes_normal">Normal</string>
     <string name="settings_modes_performance">Performance</string>
-    <string name="settings_modes_detail">The refresh ceiling applies on the next boot; performance\'s CPU and GPU governor settings apply at once.</string>
+    <string name="settings_modes_detail">Battery Saving caps the panel at 30 fps. Performance locks the CPU and GPU to their top governors and holds off thermal throttling where the device allows. Normal keeps the system defaults. The refresh change lands at the next boot.</string>
     <string name="mode_battery_saving">Battery Saving</string>
     <string name="mode_normal">Normal</string>
     <string name="mode_performance">Performance</string>

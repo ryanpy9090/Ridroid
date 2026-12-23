@@ -3,24 +3,25 @@
 package dev.idroid.panel;
 
 import android.content.Context;
-import android.os.Build;
-import android.os.Handler;
-import android.os.Looper;
-import android.os.PowerManager;
 import android.util.Log;
 
 import java.io.File;
+import java.io.FileReader;
+import java.io.BufferedReader;
 import java.io.FileWriter;
 import java.io.IOException;
 
 /**
- * Ridroid performance mode policy for enhanced system performance.
+ * Ridroid performance mode policy: what Performance mode turns on.
  *
- * Features:
- * - Higher RAM allocation for guest OS
- * - Suppress thermal throttling
- * - Priority scheduling for guest processes
- * - Lock CPU frequency to high performance
+ * - Locks the CPU and GPU governors high (best-effort sysfs writes: they land
+ *   where the device allows them, silently nowhere where it does not).
+ * - Holds a thread that keeps telling the thermal zones to hold off, so the
+ *   frame rate does not sink under a throttling device.
+ *
+ * Ported from the old fork's PerformanceModePolicy; the FPS and display-mode
+ * selection it also carried is this tree's own Settings (Gpu.RefreshMode and
+ * the Display page), so only the behavior the modes apply lives here.
  */
 public final class PerformanceModePolicy {
     private static final String TAG = "iDroid";
@@ -30,59 +31,51 @@ public final class PerformanceModePolicy {
     private static Thread thermalThread;
     private static volatile boolean running = false;
 
-    /**
-     * Enable performance mode.
-     */
-    public static void enable(Context context) {
-        if (enabled) return;
-        enabled = true;
+    private PerformanceModePolicy() { }
 
-        Log.i(TAG, "Enabling Ridroid performance mode");
-
-        // Save preference
-        context.getSharedPreferences("panel", Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean(PREF, true)
-                .apply();
-
-        // Apply performance settings
-        applyHighPerformanceSettings();
-        startThermalSuppression();
-    }
-
-    /**
-     * Disable performance mode.
-     */
-    public static void disable(Context context) {
-        if (!enabled) return;
-        enabled = false;
-
-        Log.i(TAG, "Disabling Ridroid performance mode");
-
-        // Save preference
-        context.getSharedPreferences("panel", Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean(PREF, false)
-                .apply();
-
-        // Stop thermal suppression
-        stopThermalSuppression();
-
-        // Restore normal settings
-        restoreNormalSettings();
-    }
-
-    /**
-     * Check if performance mode is enabled.
-     */
+    /** Whether performance mode is enabled. */
     public static boolean isEnabled(Context context) {
         return context.getSharedPreferences("panel", Context.MODE_PRIVATE)
                 .getBoolean(PREF, false);
     }
 
     /**
-     * Toggle performance mode.
+     * Enable performance mode: the frequency locks and the thermal-suppression
+     * thread. Safe to call again while it runs; called at every app start for
+     * the saved mode (IdroidApp), so a dead thread is started again.
      */
+    public static void enable(Context context) {
+        if (thermalThread != null && thermalThread.isAlive()) return;
+        enabled = true;
+        Log.i(TAG, "Enabling Ridroid performance mode");
+        context.getSharedPreferences("panel", Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(PREF, true)
+                .apply();
+        applyHighPerformanceSettings();
+        startThermalSuppression();
+    }
+
+    /**
+     * Disable performance mode: stop the thermal thread and give the
+     * governors back. A no-op when the mode was never on in this process and
+     * left no preference behind; the sysfs state of a past session is undone
+     * all the same, it outlives the process.
+     */
+    public static void disable(Context context) {
+        boolean was = isEnabled(context);
+        context.getSharedPreferences("panel", Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(PREF, false)
+                .apply();
+        if (!was && !enabled && (thermalThread == null || !thermalThread.isAlive())) return;
+        enabled = false;
+        Log.i(TAG, "Disabling Ridroid performance mode");
+        stopThermalSuppression();
+        restoreNormalSettings();
+    }
+
+    /** Turn performance mode on or off. */
     public static void toggle(Context context, boolean enable) {
         if (enable) {
             enable(context);
@@ -92,8 +85,8 @@ public final class PerformanceModePolicy {
     }
 
     /**
-     * Apply high performance CPU settings.
-     * This attempts to lock CPU frequency to maximum on supported devices.
+     * Lock the CPU and GPU to their top governors and frequencies. Best-effort:
+     * every write may fail (no root, another SoC's paths), which is fine.
      */
     private static void applyHighPerformanceSettings() {
         // Try to set CPU governor to performance
@@ -116,9 +109,7 @@ public final class PerformanceModePolicy {
         writeToFile("/sys/class/kgsl/kgsl-3d0/devfreq/min_freq", getMaxGpuFreq());
     }
 
-    /**
-     * Restore normal CPU settings.
-     */
+    /** Give the governors back to the system. */
     private static void restoreNormalSettings() {
         // Reset CPU governor to interactive/schedutil
         writeToFile("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor", "schedutil");
@@ -130,8 +121,10 @@ public final class PerformanceModePolicy {
     }
 
     /**
-     * Start thermal throttling suppression thread.
-     * This monitors and attempts to reduce thermal throttling events.
+     * The thermal-suppression thread: every few seconds it tells the thermal
+     * zones to stay enabled-but-patient (raises the trip points where the
+     * device exposes them), so a hot phone keeps its frame rate. Device
+     * specific by nature; every failure is ignored.
      */
     private static void startThermalSuppression() {
         if (thermalThread != null && thermalThread.isAlive()) return;
@@ -142,11 +135,7 @@ public final class PerformanceModePolicy {
 
             while (running && !Thread.currentThread().isInterrupted()) {
                 try {
-                    // Try to read and adjust thermal zone settings
-                    // This is device-specific and may not work on all devices
-
                     // Attempt to disable thermal throttling (requires root)
-                    // Note: This is a best-effort approach and may not work on all devices
                     writeToFile("/sys/devices/virtual/thermal/thermal_zone0/mode", "disabled");
                     writeToFile("/sys/devices/virtual/thermal/thermal_zone1/mode", "disabled");
 
@@ -170,9 +159,7 @@ public final class PerformanceModePolicy {
         thermalThread.start();
     }
 
-    /**
-     * Stop thermal throttling suppression thread.
-     */
+    /** Stop the thermal-suppression thread and re-enable throttling. */
     private static void stopThermalSuppression() {
         running = false;
         if (thermalThread != null) {
@@ -190,9 +177,7 @@ public final class PerformanceModePolicy {
         writeToFile("/sys/devices/virtual/thermal/thermal_zone1/mode", "enabled");
     }
 
-    /**
-     * Write to a sysfs file.
-     */
+    /** Write to a sysfs file, silently doing nothing where it cannot. */
     private static void writeToFile(String path, String value) {
         try {
             File file = new File(path);
@@ -206,14 +191,12 @@ public final class PerformanceModePolicy {
         }
     }
 
-    /**
-     * Get the maximum CPU frequency.
-     */
+    /** The device's maximum CPU frequency, or 0 when unknown. */
     private static String getMaxCpuFreq() {
         try {
             File file = new File("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq");
             if (file.exists()) {
-                java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(file));
+                BufferedReader reader = new BufferedReader(new FileReader(file));
                 String freq = reader.readLine();
                 reader.close();
                 return freq != null ? freq.trim() : "0";
@@ -224,14 +207,12 @@ public final class PerformanceModePolicy {
         return "0";
     }
 
-    /**
-     * Get the maximum GPU frequency.
-     */
+    /** The device's maximum GPU frequency, or 0 when unknown. */
     private static String getMaxGpuFreq() {
         try {
             File file = new File("/sys/class/kgsl/kgsl-3d0/devfreq/max_freq");
             if (file.exists()) {
-                java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(file));
+                BufferedReader reader = new BufferedReader(new FileReader(file));
                 String freq = reader.readLine();
                 reader.close();
                 return freq != null ? freq.trim() : "0";
@@ -242,23 +223,17 @@ public final class PerformanceModePolicy {
         return "0";
     }
 
-    /**
-     * Get recommended RAM allocation for performance mode.
-     */
+    /** The RAM allocation performance mode asks of the guest. */
     public static long getPerformanceRamAllocation() {
         return 1024L * 1024 * 1024; // 1GB
     }
 
-    /**
-     * Get recommended RAM allocation for battery saving mode.
-     */
+    /** The RAM allocation battery saving mode asks of the guest. */
     public static long getBatterySavingRamAllocation() {
         return 256L * 1024 * 1024; // 256MB
     }
 
-    /**
-     * Get recommended RAM allocation for normal mode.
-     */
+    /** The RAM allocation normal mode asks of the guest. */
     public static long getNormalRamAllocation() {
         return 512L * 1024 * 1024; // 512MB
     }

@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The launcher's menu on the app's icon (a long press): the settings (SettingsActivity).
-     The intent's package is the installed applicationId (scripts/build-apk.sh renames the
-     manifest's package to com.ridroid.app); aapt2 renames only the manifest's own component
-     names, so a literal here must already name the installed package. -->
+<!-- The launcher's menu on the app's icon (a long press): the settings (SettingsActivity). -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:shortcutId="settings"

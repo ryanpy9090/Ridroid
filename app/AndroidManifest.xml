@@ -69,9 +69,7 @@
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
         <!-- The settings, in a task of their own: opening them from the launcher's shortcut
-             (which clears the task it starts in) leaves iOS's task as it is. The affinity is
-             the installed applicationId's (the rename does not touch it), so the task is this
-             app's own and groups under com.ridroid.app, not the manifest's package. -->
+             (which clears the task it starts in) leaves iOS's task as it is. -->
         <activity
             android:name=".SettingsActivity"
             android:exported="false"

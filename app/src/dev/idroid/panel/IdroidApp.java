@@ -24,6 +24,14 @@ public final class IdroidApp extends Application {
         } catch (Throwable t) {
             android.util.Log.w("iDroid", "privilege backend unavailable", t);
         }
+        // The saved Ridroid mode holds without opening Settings: Performance's
+        // frequency locks and thermal thread start with the app, and the mode's
+        // refresh limit rides the next boot (Kernel's --refresh).
+        try {
+            ModesPolicy.applyMode(this, ModesPolicy.getCurrentMode(this));
+        } catch (Throwable t) {
+            android.util.Log.w("iDroid", "modes apply failed", t);
+        }
     }
 
     @Override
