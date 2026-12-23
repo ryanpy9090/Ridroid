@@ -1625,6 +1625,15 @@ public final class SettingsActivity extends Activity {
         ui.row(rate, getString(R.string.settings_refresh), getString(refresh.detail),
                 R.string.settings_refresh_help, v -> chooseRefreshMode(refresh));
         ui.footer(rate, Device.current(this).words(getString(R.string.display_next_boot)));
+        // Ridroid modes: one posture for the whole system. The refresh ceiling rides the
+        // same pref the row above shows (ikernel's --refresh on the next boot); performance
+        // also pushes the CPU/GPU governors and holds off thermal throttling, at once.
+        int ridroidMode = ModesPolicy.getCurrentMode(this);
+        LinearLayout ridroidModes = group(getString(R.string.settings_modes));
+        modeRow(ridroidModes, ModesPolicy.MODE_BATTERY_SAVING, ridroidMode);
+        modeRow(ridroidModes, ModesPolicy.MODE_NORMAL, ridroidMode);
+        modeRow(ridroidModes, ModesPolicy.MODE_PERFORMANCE, ridroidMode);
+        ui.footer(ridroidModes, getString(R.string.settings_modes_detail));
         if (Gpu.cpuChosen(this)) {
             // Chosen in the guide, where the GPU could not draw for iOS: turned off from here.
             final TextView zoomDetail = phoneZoomDetail;
@@ -2087,6 +2096,73 @@ public final class SettingsActivity extends Activity {
             modes[which].save(this);
             render();
         });
+    }
+
+    /** One Ridroid mode's radio row: the active mode is checked, a tap applies it. */
+    private void modeRow(LinearLayout g, int mode, int active) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setMinimumHeight(dp(50));
+        r.setPadding(dp(18), dp(6), dp(24), dp(6));
+        r.setContentDescription(getString(modeName(mode)));
+        r.setSelected(mode == active);
+        // The row is what a screen reader lands on: give it the radio-button's class
+        // name and checked state, as Ui.choose's rows do.
+        r.setAccessibilityDelegate(new android.view.View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host,
+                    android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName(android.widget.RadioButton.class.getName());
+                info.setCheckable(true);
+                info.setChecked(host.isSelected());
+                info.setClickable(true);
+            }
+        });
+        android.widget.RadioButton radio = new android.widget.RadioButton(this);
+        radio.setChecked(mode == active);
+        radio.setButtonTintList(new ColorStateList(
+                new int[][] { new int[] { android.R.attr.state_checked }, new int[] {} },
+                new int[] { ui.accent, ui.textSecondary }));
+        radio.setClickable(false);
+        radio.setFocusable(false);
+        radio.setBackground(null);
+        radio.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rlp.rightMargin = dp(12);
+        r.addView(radio, rlp);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        TextView label = new TextView(this);
+        label.setText(getString(modeName(mode)));
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        label.setTextColor(ui.textPrimary);
+        box.addView(label, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        TextView detail = new TextView(this);
+        detail.setText(ModesPolicy.getModeDescription(this, mode));
+        detail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        detail.setTextColor(ui.textSecondary);
+        box.addView(detail, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        r.addView(box, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        r.setOnClickListener(v -> {
+            if (mode != ModesPolicy.getCurrentMode(this)) {
+                ModesPolicy.setMode(this, mode);
+                render();
+            }
+        });
+        ui.addGroupItem(g, r);
+    }
+
+    /** A Ridroid mode's name, from the settings strings. */
+    private int modeName(int mode) {
+        switch (mode) {
+            case ModesPolicy.MODE_BATTERY_SAVING: return R.string.settings_modes_battery;
+            case ModesPolicy.MODE_PERFORMANCE: return R.string.settings_modes_performance;
+            default: return R.string.settings_modes_normal;
+        }
     }
 
     private void chooseDriverMode(Gpu.DriverMode current) {
