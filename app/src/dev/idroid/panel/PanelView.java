@@ -269,6 +269,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     private final SharedPreferences macTouchPrefs;
     private final SharedPreferences.OnSharedPreferenceChangeListener macTouchChanged = (prefs, key) -> {
         if (MacTouchMode.changed(key)) refreshMacTouchMode();
+        else if (MacTouchMode.SPEED.equals(key)) refreshTrackpadSpeed();
     };
     /** iPad only: the "panel" prefs, so Settings' Panel zoom switch reaches a live view. */
     private final SharedPreferences padZoomPrefs;
@@ -280,6 +281,8 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         }
     };
     private MacTouchMode touchMode;     // main thread: mode of the live contacts
+    /** The trackpad's cursor speed multiplier (Settings, MacTouchMode.SPEED); 1 = as shipped. */
+    private volatile float trackpadSpeed = 1f;
     private final MacMenuBar menuBar;
     private final MacTouchMouse touchMouse;
     private final int[] pointerOfFinger = new int[MAX_FINGERS];
@@ -378,6 +381,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                 ? context.getSharedPreferences(PhoneDisplay.PREFS, Context.MODE_PRIVATE) : null;
         macTouchPrefs = mac ? context.getSharedPreferences("panel", Context.MODE_PRIVATE) : null;
         padZoomPrefs = device == Device.PAD ? context.getSharedPreferences("panel", Context.MODE_PRIVATE) : null;
+        if (macTouchPrefs != null) trackpadSpeed = MacTouchMode.speed(macTouchPrefs);
         if (mac) {
             setPointerIcon(PointerIcon.getSystemIcon(context, PointerIcon.TYPE_NULL));
             naturalScroll = MacDesktop.effectiveNaturalScroll(MacDesktopPrefs.load(context));
@@ -954,6 +958,10 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         if (mode == touchMode) return;
         cancelContacts(SystemClock.uptimeMillis() * 1000000L);
         touchMode = mode;
+    }
+
+    private void refreshTrackpadSpeed() {
+        if (macTouchPrefs != null) trackpadSpeed = MacTouchMode.speed(macTouchPrefs);
     }
 
     /** Cancel contacts in the mode in which they began. Leave an independent mouse drag alone. */
@@ -2100,6 +2108,12 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
                 u = sw > 0f ? clamp01((px - screen.left) / sw) : 0.5f;
                 v = sh > 0f ? clamp01((py - screen.top) / sh) : 0.5f;
                 q = quarterTurns;
+            }
+            // A trackpad's contacts move the cursor by how far the finger travels: the speed
+            // setting multiplies that travel (a touch screen's absolute touches stay exact).
+            if (touchMode == MacTouchMode.TRACKPAD && trackpadSpeed != 1f) {
+                u = clamp01(0.5f + (u - 0.5f) * trackpadSpeed);
+                v = clamp01(0.5f + (v - 0.5f) * trackpadSpeed);
             }
         }
         switch (q & 3) {

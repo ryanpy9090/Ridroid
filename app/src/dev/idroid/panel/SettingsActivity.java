@@ -85,7 +85,7 @@ public final class SettingsActivity extends Activity {
     private TextView title;
     private LinearLayout body;
     private ScrollView scroll;
-    private TextView updateDetail, logsDetail, desktopDetail, macTouchDetail;
+    private TextView updateDetail, logsDetail, desktopDetail, macTouchDetail, macSpeedDetail;
     private final BootDiagnostics diagnostics = new BootDiagnostics();
     private Dialogs.Modal crashes;
     private static final int REQUEST_LAN = 37;
@@ -97,7 +97,8 @@ public final class SettingsActivity extends Activity {
             (prefs, key) -> {
                 if (rebuildIcons != null && (IconCache.REBUILD + Device.current(this).model).equals(key)
                         && rebuildIcons.isChecked() != prefs.getBoolean(key, false)) render();
-                if (MacTouchMode.changed(key)) refreshMacTouchIfVisible();
+                if (MacTouchMode.changed(key) || MacTouchMode.SPEED.equals(key))
+                    refreshMacTouchIfVisible();
                 // The iPad's Panel zoom can change from the panel's own zoom button: keep the
                 // switch and its explanation in step while Settings is open.
                 if (PanelView.PAD_ZOOM.equals(key) && page == Page.CONTROLS) render();  // the switch follows the panel's zoom button
@@ -124,6 +125,9 @@ public final class SettingsActivity extends Activity {
         if (isFinishing() || isDestroyed() || Device.current(this) != Device.MAC) return;
         if (page == Page.CONTROLS && macTouchDetail != null) {
             macTouchDetail.setText(MacTouchMode.get(getSharedPreferences("panel", MODE_PRIVATE)).label);
+        }
+        if (page == Page.CONTROLS && macSpeedDetail != null) {
+            macSpeedDetail.setText(MacTouchMode.speedLabel(getSharedPreferences("panel", MODE_PRIVATE)));
         }
     }
 
@@ -1210,6 +1214,9 @@ public final class SettingsActivity extends Activity {
                 indexSetting(R.string.settings_mac_touch,
                         "trackpad touch mouse input mac 触控板 触屏 鼠标", Page.CONTROLS,
                         R.drawable.ic_ui_home_controls, purple);
+                indexSetting(R.string.settings_mac_trackpad_speed,
+                        "trackpad speed cursor pointer fast slow 触控板 速度 指针", Page.CONTROLS,
+                        R.drawable.ic_ui_home_controls, purple);
                 indexSetting(R.string.settings_mac_keyboard_button,
                         "keyboard ime input modifier 键盘 输入法 按键", Page.CONTROLS,
                         R.drawable.ic_ui_home_controls, purple);
@@ -1834,6 +1841,8 @@ public final class SettingsActivity extends Activity {
             LinearLayout input = group(null);
             macTouchDetail = row(input, getString(R.string.settings_mac_touch),
                     getString(MacTouchMode.get(prefs).label), v -> MacTouchMode.choose(ui, prefs));
+            macSpeedDetail = row(input, getString(R.string.settings_mac_trackpad_speed),
+                    MacTouchMode.speedLabel(prefs), v -> MacTouchMode.chooseSpeed(ui, prefs));
             boolean kbButton = prefs.getBoolean(MacControls.PREF_KEYBOARD_BUTTON, true);
             ui.switchRow(input, getString(R.string.settings_mac_keyboard_button),
                     getString(R.string.settings_mac_keyboard_button_detail), kbButton,
