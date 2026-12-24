@@ -18,7 +18,11 @@ final class Mouse {
         List<MouseState.Device> result = new ArrayList<>();
         for (int id : ids) {
             InputDevice d = InputDevice.getDevice(id);
+            // A phone's own input devices can advertise a mouse collection (vivo, #4653):
+            // publishing one hides the cursor and strands a connected pen, so only
+            // external devices become mice (the guard keeps API 26-28 on the old path).
             if (d == null || d.isVirtual() || (Build.VERSION.SDK_INT >= 27 && !d.isEnabled())
+                    || (Build.VERSION.SDK_INT >= 29 && !d.isExternal())
                     || !MouseState.mouseSource(d.getSources())) continue;
             int source = d.supportsSource(InputDevice.SOURCE_MOUSE_RELATIVE)
                     ? InputDevice.SOURCE_MOUSE_RELATIVE : InputDevice.SOURCE_MOUSE;
